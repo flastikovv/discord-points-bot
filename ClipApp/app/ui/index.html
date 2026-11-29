@@ -97,7 +97,7 @@
   <label class="chk" title="Не включай для роликов, где зум уже есть в самом видео — иначе будет двойной"><input type="checkbox" data-k="autozoom.on"> 🎥 Плавный автозум на эмоциях (наезд на крик/смех)</label>
   <div class="hint" data-show="autozoom.on">Не включай, если в самом видео уже есть зумы — иначе зум будет двойной.</div>
   <div class="row" data-show="autozoom.on"><span class="lbl">Сила зума</span><input type="range" min="5" max="30" data-k="autozoom.strength"><output data-o="autozoom.strength" data-suf="%"></output></div>
-  <label class="chk"><input type="checkbox" data-k="jumpcut"> Вырезать паузы (jump cut)</label>
+  <label class="chk" title="Оставляет только места с речью. Для клипов с игрой, музыкой и криками лучше выключить"><input type="checkbox" data-k="jumpcut"> Вырезать паузы (jump cut) — оставляет только места с речью</label>
   <div class="row" data-show="jumpcut"><span class="lbl">Пауза длиннее, с</span><input type="range" min="0.2" max="2" step="0.1" data-k="pause_thr"><output data-o="pause_thr" data-suf=" с"></output></div>
   <label class="chk"><input type="checkbox" data-k="loudnorm"> Выровнять громкость до −14 LUFS</label>
   <label class="chk"><input type="checkbox" data-k="beep"> Запикивать мат в звуке</label>

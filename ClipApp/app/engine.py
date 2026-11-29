@@ -1438,6 +1438,10 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
     os.makedirs(tmp, exist_ok=True)
     segs = keep_segments(words, feats, a, b, s) if s.get("jumpcut") else [(0.0, b - a)]
     D = sum(y - x for x, y in segs)
+    if s.get("jumpcut") and D < 0.6 * (b - a):
+        # речь распознана лишь местами (музыка, крики, игра) — вырезка пауз съела бы почти весь клип
+        ctx.log(f"Вырезка пауз оставила бы только {D:.0f} с из {b - a:.0f} с — оставляю клип целиком")
+        segs, D = [(0.0, b - a)], b - a
     inputs = ["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src]
     vf = [f"[0:v]fps={fps:.3f}"]
     if s.get("jumpcut") and len(segs) > 1:
@@ -1667,6 +1671,7 @@ def export(ctx, an, moments, s, out_dir):
         ctx.log(f"Рендер {i + 1}/{len(sel)}: {name}")
         r = render(ctx, info, m, s, words, feats, os.path.join(folder, name),
                    frac_cb=lambda f, i=i: ctx.frac((i + min(1, f)) / len(sel)), part=(p0 + i, p0 + len(sel) - 1))
+        ctx.log(f"Клип {i + 1}: {r['duration']:.1f} с (отрезок исходника {m['end'] - m['start']:.1f} с)")
         open(os.path.join(folder, os.path.splitext(name)[0] + ".txt"), "w", encoding="utf-8-sig").write(
             f"НАЗВАНИЕ:\n{md['title']}\n\nОПИСАНИЕ:\n{md['description']}\n\nХЕШТЕГИ:\n{' '.join(md['hashtags'])}\n")
         lines.append(f"{i + 1:02d}. {md['title']}\n    файл: {name}\n    исходник: {fmt_time(m['start'], True)} – "
@@ -1709,8 +1714,9 @@ def make_clips(ctx, an, moments, s):
             m["text"] = " ".join(w["w"] for w in words if w["t"] >= m["start"] - 0.1 and w["e"] <= m["end"] + 0.1)
         out = os.path.join(out_dir, f"{stamp}_{i + 1:02d}.mp4")
         ctx.log(f"Собираю клип {i + 1}/{len(sel)}…")
-        render(ctx, info, m, s, words, feats, out, preview=True,
-               frac_cb=lambda f, i=i: ctx.frac((i + min(1.0, f)) / len(sel)), part=(p0 + i, p0 + len(sel) - 1))
+        r = render(ctx, info, m, s, words, feats, out, preview=True,
+                   frac_cb=lambda f, i=i: ctx.frac((i + min(1.0, f)) / len(sel)), part=(p0 + i, p0 + len(sel) - 1))
+        ctx.log(f"Клип {i + 1}: {r['duration']:.1f} с (отрезок исходника {m['end'] - m['start']:.1f} с)")
         res.append({"file": out, "title": m.get("title") or f"Клип {i + 1}", "start": m["start"], "end": m["end"],
                     "duration": round(_media_len(out), 2), "moment": dict(m, _n=i, _total=len(sel))})
     ctx.stage("done", 1)
