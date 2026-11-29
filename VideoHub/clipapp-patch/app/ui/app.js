@@ -224,7 +224,11 @@ async function finished(j) {
     $("#pv").src = media(j.result.file); $("#modal").hidden = false;
   } else if (j.kind === "download") {
     await setSource(j.result.path);
-    toast("Видео скачано. Теперь жми «▶ Найти моменты»");
+    if (typeof loadDownloads === "function") loadDownloads();
+    const errs = (j.result.errors || []).length;
+    toast(j.result.count > 1 || errs
+      ? `Скачано: ${j.result.count}${errs ? `, не скачалось: ${errs} (подробно в «Журнале»)` : ""}. Все видео — во вкладке «Скачанные»`
+      : "Видео скачано. Теперь жми «▶ Найти моменты»", errs > 0);
   } else if (j.kind === "clips") {
     await loadClips(); switchTab("vid");
     toast(`Готово клипов: ${j.result.count}. Посмотри их и жми «Экспорт»`);

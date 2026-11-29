@@ -618,20 +618,85 @@ class H(BaseHTTPRequestHandler):
         return {"ok": True}
 
     def api_download(self, d):
-        """Отдельная кнопка «Скачать»: качаем видео по ссылке, дальше работаем с файлом."""
-        url = (d.get("url") or "").strip()
-        if not engine.is_url(url):
-            raise RuntimeError("Это не ссылка — вставь ссылку на видео или стрим")
+        """Кнопка «Скачать»: одна или несколько ссылок (Twitch-клипы, записи стримов, YouTube, VK…) по очереди."""
+        raw = d.get("urls") or [d.get("url") or ""]
+        urls = [u.strip() for u in raw if engine.is_url((u or "").strip())]
+        if not urls:
+            raise RuntimeError("Это не ссылка — вставь ссылку на видео, клип или стрим")
         s = merge(d.get("settings"), DEFAULTS)
 
         def fn(ctx):
             ctx.plan([("download", 1), ("done", 0.01)])
             ctx.stage("download")
-            p = engine.download(ctx, url, s)
-            allow_media(p)
+            paths, errors = [], []
+            for n, url in enumerate(urls):
+                if len(urls) > 1:
+                    ctx.log(f"Ссылка {n + 1} из {len(urls)}")
+                sub = engine.Ctx("download")                        # прогресс одной ссылки → общий прогресс
+                sub.frac = lambda f, n=n: ctx.frac((n + min(1.0, f)) / len(urls))
+                sub.log = ctx.log
+                sub.run = ctx.run
+                sub.check = ctx.check
+                try:
+                    p = engine.download(sub, url, s)
+                    allow_media(p)
+                    paths.append(p)
+                except engine.Cancelled:
+                    raise
+                except Exception as e:
+                    if len(urls) == 1:
+                        raise
+                    errors.append(f"{url}: {str(e)[:200]}")
+                    ctx.log(f"Не скачалось: {url}")
             ctx.stage("done", 1)
-            return {"path": p}
+            if not paths:
+                raise RuntimeError("Ничего не скачалось:\n" + "\n".join(errors))
+            return {"path": paths[-1], "count": len(paths), "errors": errors}
         start_job("download", fn)
+        return {"ok": True}
+
+    def _dl_dir(self):
+        p = os.path.join(engine.DATA, "downloads")
+        os.makedirs(p, exist_ok=True)
+        return p
+
+    def api_downloads(self, d):
+        folder = self._dl_dir()
+        tdir = os.path.join(engine.WORK, "dlthumbs")
+        os.makedirs(tdir, exist_ok=True)
+        cache_f = os.path.join(tdir, "durations.json")
+        try:
+            cache = json.load(open(cache_f, encoding="utf-8"))
+        except Exception:
+            cache = {}
+        items = []
+        for name in os.listdir(folder):
+            p = os.path.join(folder, name)
+            if not os.path.isfile(p) or os.path.splitext(name)[1].lower() not in (".mp4", ".mkv", ".webm", ".mov", ".ts", ".m4v", ".flv"):
+                continue
+            st_ = os.stat(p)
+            key = f"{name}|{int(st_.st_mtime)}|{st_.st_size}"
+            if key not in cache:
+                cache[key] = engine._media_len(p)
+            dur = cache[key]
+            th = os.path.join(tdir, re.sub(r"[^\w.-]+", "_", name)[:80] + f"_{int(st_.st_mtime)}.jpg")
+            if not os.path.isfile(th):
+                engine.thumbnail(p, min(5.0, max(0.5, dur * 0.2)), th, 320)
+            allow_media(p)
+            items.append({"path": p, "name": os.path.splitext(name)[0], "size": st_.st_size, "mtime": st_.st_mtime,
+                          "duration": dur, "thumb": th if os.path.isfile(th) else None})
+        json.dump(cache, open(cache_f, "w", encoding="utf-8"))
+        items.sort(key=lambda x: -x["mtime"])
+        return {"items": items, "folder": folder}
+
+    def api_download_del(self, d):
+        p = d.get("path") or ""
+        if os.path.isfile(p) and os.path.abspath(os.path.dirname(p)).lower() == os.path.abspath(self._dl_dir()).lower():
+            os.remove(p)
+        return self.api_downloads({})
+
+    def api_downloads_folder(self, d):
+        os.startfile(self._dl_dir())
         return {"ok": True}
 
     def api_make_clips(self, d):

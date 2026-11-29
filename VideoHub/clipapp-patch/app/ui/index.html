@@ -185,6 +185,16 @@
   <div class="wtabs" id="workTabs">
     <button data-tab="mom" class="on">Моменты <span class="wt-n" id="tabMomN"></span></button>
     <button data-tab="vid">Видео <span class="wt-n" id="tabVidN"></span></button>
+    <button data-tab="dl">Скачанные <span class="wt-n" id="tabDlN"></span></button>
+  </div>
+
+  <div class="tab-dl" id="dlTab" hidden>
+    <div class="dlbar">
+      <textarea id="dlLinks" rows="2" placeholder="Вставь ссылки — по одной на строку: клипы Twitch, записи стримов, YouTube, VK…"></textarea>
+      <div class="dlbar-btns"><button class="primary" id="dlMany">⬇ Скачать</button><button class="ghost" id="dlFolder">Открыть папку</button></div>
+    </div>
+    <div class="dlgrid" id="dlGrid"></div>
+    <div class="empty" id="dlEmpty"><div class="steps"><div><b>⬇</b>Здесь будут скачанные видео. Вставь ссылки сверху и нажми «Скачать» — потом у любого видео жми «✂ Нарезать».</div></div></div>
   </div>
 
   <div class="tab-vid" id="vidTab" hidden>

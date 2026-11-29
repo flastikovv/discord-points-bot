@@ -294,4 +294,19 @@ body.tab-vid-on .tab-mom{display:none!important}
 .vc-foot{display:flex;align-items:center;gap:6px}
 .vc-foot .vc-del{margin-left:auto;padding:3px 8px}
 .exportbar{justify-content:space-between}
+/* вкладка «Скачанные» */
+.dlbar{display:flex;gap:8px;align-items:stretch;padding:8px 0}
+.dlbar textarea{flex:1;min-height:44px;font-family:inherit;font-size:13px;resize:vertical}
+.dlbar-btns{display:flex;flex-direction:column;gap:6px}
+.dlgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.dlcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.dlcard.cur{border-color:var(--acc2)}
+.dl-th{position:relative;aspect-ratio:16/9;background:#000 center/cover no-repeat}
+.dl-th .dur{position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,.75);border-radius:6px;padding:1px 6px;font-size:12px}
+.dl-play{position:absolute;inset:0;margin:auto;width:46px;height:46px;border-radius:50%;background:rgba(0,0,0,.6);border:0;font-size:18px;opacity:0;transition:.15s}
+.dl-th:hover .dl-play{opacity:1}
+.dl-body{padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.dl-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl-foot{display:flex;gap:6px;margin-top:4px}
+.dl-foot .dl-cut{flex:1}
 [hidden]{display:none!important}

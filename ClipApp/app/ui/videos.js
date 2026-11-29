@@ -5,8 +5,11 @@ let CLIPS = [];
 
 function switchTab(t) {
   $$("#workTabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  document.body.classList.toggle("tab-vid-on", t === "vid");
+  document.body.dataset.tab = t;
+  document.body.classList.toggle("tab-vid-on", t !== "mom");
   $("#vidTab").hidden = t !== "vid";
+  $("#dlTab").hidden = t !== "dl";
+  if (t === "dl") loadDownloads();
   if (t !== "vid") $$("#vidGrid video").forEach((v) => v.pause());
   try { localStorage.setItem("clipapp_tab", t); } catch (_) { /* */ }
 }
@@ -89,6 +92,50 @@ async function doExport() {
 }
 $("#exportBtn").onclick = doExport;
 
+// ------------------------------------------------------------------ вкладка «Скачанные»
+let DLS = [];
+const fmtSize = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(1) + " ГБ" : Math.round(b / 1048576) + " МБ");
+async function loadDownloads() {
+  try { DLS = (await api("downloads", {})).items || []; } catch (_) { DLS = []; }
+  renderDownloads();
+}
+function renderDownloads() {
+  $("#tabDlN").textContent = DLS.length || "";
+  $("#dlEmpty").hidden = DLS.length > 0;
+  const cur = ($("#source").value || "").trim().toLowerCase();
+  $("#dlGrid").innerHTML = DLS.map((d, i) => `
+    <div class="dlcard${d.path.toLowerCase() === cur ? " cur" : ""}" data-i="${i}">
+      <div class="dl-th" style="background-image:url('${d.thumb ? media(d.thumb) : ""}')"><span class="dur">${fmt(d.duration)}</span>
+        <button class="dl-play" title="Посмотреть">▶</button></div>
+      <div class="dl-body">
+        <div class="dl-name" title="${escV(d.name)}">${escV(d.name)}</div>
+        <div class="hint" style="margin:0">${fmtSize(d.size)} · ${new Date(d.mtime * 1000).toLocaleDateString("ru-RU")}</div>
+        <div class="dl-foot"><button class="primary dl-cut">✂ Нарезать</button><button class="ghost dl-del" title="Удалить файл">✕</button></div>
+      </div>
+    </div>`).join("");
+  $$(".dlcard", $("#dlGrid")).forEach((card) => {
+    const d = DLS[+card.dataset.i];
+    $(".dl-cut", card).onclick = async () => {
+      await setSource(d.path);
+      switchTab("mom");
+      $("#source").scrollIntoView({ behavior: "smooth", block: "center" });
+      toast("Видео выбрано — жми «▶ Найти моменты»");
+    };
+    $(".dl-play", card).onclick = () => { $("#pv").src = media(d.path); $("#modal").hidden = false; };
+    $(".dl-del", card).onclick = async () => {
+      if (!confirm(`Удалить «${d.name}» с диска?`)) return;
+      DLS = (await api("download_del", { path: d.path }).catch((e) => { toast(e.message, true); return { items: DLS }; })).items;
+      renderDownloads();
+    };
+  });
+}
+$("#dlMany").onclick = async () => {
+  const urls = ($("#dlLinks").value || "").split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^https?:\/\//i.test(x));
+  if (!urls.length) return toast("Вставь хотя бы одну ссылку", true);
+  try { await api("download", { urls, settings: S }); showProgress(true); poll(); $("#dlLinks").value = ""; } catch (e) { toast(e.message, true); }
+};
+$("#dlFolder").onclick = () => api("downloads_folder", {}).catch((e) => toast(e.message, true));
+
 (() => {
   try {
     const q = localStorage.getItem("clipapp_quality");
@@ -97,5 +144,6 @@ $("#exportBtn").onclick = doExport;
   } catch (_) { /* */ }
   let t = "mom";
   try { t = localStorage.getItem("clipapp_tab") || "mom"; } catch (_) { /* */ }
-  loadClips().then(() => switchTab(t === "vid" && CLIPS.length ? "vid" : "mom"));
+  loadDownloads();
+  loadClips().then(() => switchTab(t === "vid" && CLIPS.length ? "vid" : t === "dl" ? "dl" : "mom"));
 })();
