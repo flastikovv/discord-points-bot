@@ -140,7 +140,10 @@ async function setSource(p) {
   $("#source").value = p;
   $("#trackRow").hidden = true;
   if (!p) return;
-  if (/^https?:\/\//i.test(p)) { $("#srcInfo").innerHTML = "Ссылка: видео скачается при старте."; return; }
+  const isUrl = /^https?:\/\//i.test(p);
+  $("#dlBtn").hidden = !isUrl;
+  $("#startBtn").classList.toggle("primary", !isUrl);
+  if (isUrl) { $("#srcInfo").innerHTML = "Ссылка: сначала нажми <b>«⬇ Скачать видео»</b>, потом «Найти моменты»."; return; }
   try {
     const r = await api("probe", {path: p}); const i = r.info;
     $("#srcInfo").innerHTML = `<b>${i.name}</b> · ${fmt(i.duration)} · ${i.width}×${i.height} · ${Math.round(i.fps)} к/с · ${(i.size / 1048576).toFixed(0)} МБ`;
@@ -193,7 +196,7 @@ document.addEventListener("drop", e => e.preventDefault());
 // ------------------------------------------------------------------------------------- jobs
 function showProgress(on) {
   $("#progress").hidden = !on; $("#stopBtn").hidden = !on;
-  $("#startBtn").disabled = on; $("#exportBtn").disabled = on; $("#makeBtn").disabled = on;
+  $("#startBtn").disabled = on; $("#exportBtn").disabled = on; $("#makeBtn").disabled = on; $("#dlBtn").disabled = on;
 }
 const STAGES = {download: "Скачиваю по ссылке", probe: "Читаю файл", audio: "Достаю звук", features: "Слушаю громкость и смех",
   speech: "Распознаю речь", score: "Ищу лучшие моменты", llm: "Спрашиваю ИИ", thumbs: "Делаю превью",
@@ -219,6 +222,9 @@ async function finished(j) {
     if ($("#autoExport").checked) doMake();
   } else if (j.kind === "preview") {
     $("#pv").src = media(j.result.file); $("#modal").hidden = false;
+  } else if (j.kind === "download") {
+    await setSource(j.result.path);
+    toast("Видео скачано. Теперь жми «▶ Найти моменты»");
   } else if (j.kind === "clips") {
     await loadClips(); switchTab("vid");
     toast(`Готово клипов: ${j.result.count}. Посмотри их и жми «Экспорт»`);
@@ -233,6 +239,11 @@ $("#startBtn").onclick = async () => {
   try { await api("analyze", {source: src, settings: S}); showProgress(true); poll(); } catch (e) { toast(e.message, true); }
 };
 $("#stopBtn").onclick = () => api("cancel", {});
+$("#dlBtn").onclick = async () => {
+  const url = $("#source").value.trim().replace(/^"|"$/g, "");
+  if (!/^https?:\/\//i.test(url)) return toast("Вставь ссылку на видео или стрим", true);
+  try { await api("download", {url, settings: S}); showProgress(true); poll(); } catch (e) { toast(e.message, true); }
+};
 
 // ------------------------------------------------------------------------------------- moments
 function renderMoments() {

@@ -617,6 +617,23 @@ class H(BaseHTTPRequestHandler):
         start_job("export", lambda ctx: engine.export(ctx, an, moments, s, out))
         return {"ok": True}
 
+    def api_download(self, d):
+        """Отдельная кнопка «Скачать»: качаем видео по ссылке, дальше работаем с файлом."""
+        url = (d.get("url") or "").strip()
+        if not engine.is_url(url):
+            raise RuntimeError("Это не ссылка — вставь ссылку на видео или стрим")
+        s = merge(d.get("settings"), DEFAULTS)
+
+        def fn(ctx):
+            ctx.plan([("download", 1), ("done", 0.01)])
+            ctx.stage("download")
+            p = engine.download(ctx, url, s)
+            allow_media(p)
+            ctx.stage("done", 1)
+            return {"path": p}
+        start_job("download", fn)
+        return {"ok": True}
+
     def api_make_clips(self, d):
         an = STATE["analysis"]
         if not an:
