@@ -58,7 +58,7 @@ function renderSettings() {
     } else if (v !== undefined && document.activeElement !== el) el.value = v;
   });
   $$("output[data-o]").forEach(o => o.textContent = getK(o.dataset.o) + (o.dataset.suf || ""));
-  applyShow(); drawSubPrev(); drawHlPrev(); if (typeof drawLayoutMini === 'function') drawLayoutMini();
+  applyShow(); drawSubPrev(); drawHlPrev(); try { if (typeof drawLayoutMini === 'function') drawLayoutMini(); } catch (e) { console.warn(e); }
 }
 function bindSettings() {
   $$("[data-k]").forEach(el => {
@@ -405,6 +405,8 @@ function bannerPreview(b, el, raw) {
 }
 
 // ------------------------------------------------------------------------------------- startup
+// Пинг серверу запускаем сразу: без него сервер через ~30 с решает, что окно закрыто, и выключается
+setInterval(() => api("beat", {}).catch(() => {}), 5000); api("beat", {}).catch(() => {});
 async function init() {
   fillFonts(); bindSettings();
   const st = await api("state");
@@ -418,6 +420,5 @@ async function init() {
   $("#llmKey").onclick = e => { e.preventDefault(); api("llm_key", {}); toast("Вставь ключ в открывшийся файл, сохрани и перезапусти программу"); };
   if (AN) { $("#source").value = AN.source; setSource(AN.source); }
   if (st.job && st.job.running) { showProgress(true); poll(); }
-  setInterval(() => api("beat", {}).catch(() => {}), 5000); api("beat", {});
 }
 init().catch(e => toast(e.message, true));

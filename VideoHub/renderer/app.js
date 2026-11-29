@@ -693,7 +693,17 @@ async function clipScan() {
     if (changed && ui.page === 'clips') render();
   } catch (_) { /* */ }
 }
-setInterval(() => { if (ui.page === 'clips' && ui.clip.status === 'ready') clipScan(); }, 8000);
+setInterval(async () => {
+  if (ui.page !== 'clips' || ui.clip.status !== 'ready') return;
+  clipScan();
+  // если сервер ClipApp упал — поднимаем заново и перезагружаем вкладку
+  const r = await window.api.call('clip:start').catch(() => null);
+  if (r && r.ok && r.port !== ui.clip.port) {
+    ui.clip.port = r.port;
+    $('#clipWrap').innerHTML = `<iframe id="clipFrame" src="http://127.0.0.1:${r.port}/" title="Нарезка моментов"></iframe>`;
+    toast('ClipApp перезапущен', 'info');
+  } else if (r && !r.ok) { ui.clip.status = r.notFound ? 'notfound' : 'error'; ui.clip.error = r.error || ''; render(); }
+}, 8000);
 
 function pageClips() {
   if (ui.clip.status === 'idle') setTimeout(() => clipEnsure(false), 0);
