@@ -10,3 +10,7 @@ install.log
 __pycache__/
 _build/payload/
 _build/payload.zip
+
+# собранные установщики
+/ClipApp-Update-*.exe
+_build/update.ico
