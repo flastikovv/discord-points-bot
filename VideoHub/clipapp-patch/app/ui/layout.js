@@ -235,15 +235,15 @@ function closeEditor(keep) {
 }
 
 $("#layoutBtn").onclick = openEditor;
-// 10 секунд с текущего места со всеми эффектами: сохраняем кадр, рендерим, показываем в плеере
+// весь клип (короткое видео / «Весь клип») или минута с текущего места — со всеми эффектами
 $("#edQuick").onclick = async () => {
   const t = ED.vid ? ED.vid.currentTime : 0;
   const src = $("#source").value.trim().replace(/^"|"$/g, "");
   closeEditor(true);
   try {
-    await api("quick_preview", { path: src, t, secs: 10, settings: S });
+    await api("quick_preview", { path: src, t, secs: 60, settings: S });
     showProgress(true); poll();
-    toast("Собираю 10 секунд со всеми эффектами…");
+    toast("Собираю клип со всеми эффектами…");
   } catch (e) { toast(e.message, true); }
 };
 $("#layoutX").onclick = () => closeEditor(false);

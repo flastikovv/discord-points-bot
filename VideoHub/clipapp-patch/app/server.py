@@ -660,7 +660,11 @@ class H(BaseHTTPRequestHandler):
             an = {"info": info, "workdir": engine.workdir(p), "source": p,
                   "track": min(int(s.get("audio_track", 0) or 0), max(0, len(info["audio_tracks"]) - 1))}
         dur = an["info"]["duration"] or 10
-        secs = float(d.get("secs", 10) or 10)
+        # короткое видео или «Весь клип» — показываем целиком; длинную запись — минуту с текущего места
+        whole = s.get("cut_mode") == "whole" or dur <= 180
+        secs = dur if whole else float(d.get("secs", 60) or 60)
+        if whole:
+            d["t"] = 0
         t = max(0.0, min(float(d.get("t", 0) or 0), max(0.0, dur - secs)))
         m = {"start": round(t, 2), "end": round(min(dur, t + secs), 2), "id": "quick"}
         start_job("preview", lambda ctx: engine.preview_clip(ctx, an, m, s))
