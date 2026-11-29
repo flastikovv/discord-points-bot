@@ -203,6 +203,7 @@ def download(ctx, url, opts):
     py = sys.executable.replace("pythonw.exe", "python.exe")
     q = int(opts.get("dl_quality", 1080) or 1080)
     cmd = [py, "-m", "yt_dlp", "--newline", "--no-playlist", "--no-part", "--restrict-filenames",
+           "--no-continue", "--retries", "10", "--fragment-retries", "10", "--http-chunk-size", "10M",
            "-f", f"bv*[height<={q}]+ba/b[height<={q}]/bv*+ba/b", "--merge-output-format", "mp4",
            "--ffmpeg-location", os.path.dirname(TOOLS["ffmpeg"]),
            "-o", os.path.join(out_dir, "%(title).80B [%(id)s].%(ext)s"),
@@ -234,7 +235,37 @@ def download(ctx, url, opts):
             ctx.log(ln[:200])
 
     ctx.log("Скачиваю: " + url)
-    ctx.run(cmd, on_line=on_line)
+    started = time.time()
+    try:
+        ctx.run(cmd, on_line=on_line)
+    except Cancelled:
+        raise
+    except Exception as e:
+        msg = str(e)
+        if not re.search(r"416|Range Not Satisfiable|HTTP Error 403|unable to download video data", msg):
+            raise
+        # недокачанные куски с прошлой попытки или капризный сервер — чистим и пробуем одним файлом
+        ctx.log("Сервер оборвал скачивание — удаляю недокачанное и пробую ещё раз другим способом…")
+        for f in glob.glob(os.path.join(out_dir, "*")):
+            try:
+                if os.path.getmtime(f) >= started - 5 or re.search(r"\.f\d+\.|\.part$|\.ytdl$|\.temp\.", f):
+                    os.remove(f)
+            except OSError:
+                pass
+        try:                                               # YouTube часто ломает старые версии yt-dlp
+            ctx.log("Обновляю yt-dlp…")
+            subprocess.run([py, "-m", "pip", "install", "-U", "--quiet", "--disable-pip-version-check", "yt-dlp[default]"],
+                           timeout=240, creationflags=NOWIN, capture_output=True)
+        except Exception:
+            pass
+        retry = [x for x in cmd]
+        i = retry.index("-f")
+        retry[i + 1] = f"b[height<={q}]/b/bv*+ba"
+        if "--http-chunk-size" in retry:
+            j = retry.index("--http-chunk-size")
+            del retry[j:j + 2]
+        result["path"] = None
+        ctx.run(retry, on_line=on_line)
     p = result["path"]
     if not p or not os.path.isfile(p):
         files = sorted(glob.glob(os.path.join(out_dir, "*")), key=os.path.getmtime)
