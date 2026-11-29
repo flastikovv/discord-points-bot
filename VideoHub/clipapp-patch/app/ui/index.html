@@ -57,6 +57,7 @@
     <div class="row"><span class="lbl">Как</span>
       <div class="seg" data-k="manual_kind"><button data-v="ranges">Отрезки по времени</button><button data-v="fixed">Кусками по N секунд</button></div></div>
     <div data-show="manual_kind=ranges">
+      <button class="primary" id="trimNewRange" style="width:100%;margin:4px 0 6px">✂ Выбрать отрезок на видео</button>
       <textarea data-k="ranges" rows="5" placeholder="Каждый отрезок с новой строки (можно добавить название):&#10;0:15-0:48&#10;1:05:10-1:06:30 Литвин обгоняет&#10;125-170"></textarea>
     </div>
     <div data-show="manual_kind=fixed">
@@ -250,7 +251,8 @@
     <h2>Найденные моменты <small id="momCount"></small></h2>
     <div class="momtools">
       <button class="ghost" id="selAll">Выбрать все</button><button class="ghost" id="selNone">Снять все</button>
-      <span class="addm"><input type="text" id="addA" placeholder="начало" class="short"><input type="text" id="addB" placeholder="конец" class="short"><button class="ghost" id="addBtn">+ Свой отрезок</button></span>
+      <button class="primary" id="trimAdd">✂ + Выбрать отрезок на видео</button>
+      <span class="addm" data-adv="1"><input type="text" id="addA" placeholder="начало" class="short"><input type="text" id="addB" placeholder="конец" class="short"><button class="ghost" id="addBtn">+ Свой отрезок</button></span>
     </div>
   </div>
   <div id="moments" class="moments tab-mom"></div>
@@ -320,11 +322,28 @@
     <div class="row ed-foot"><button id="layCancel">Отмена</button><button class="primary" id="layOk">Готово</button></div>
   </div>
 </div>
+<div class="modal" id="trimModal" hidden>
+  <div class="mbox trimbox">
+    <button class="x" id="trimX" title="Закрыть">✕</button>
+    <h3 id="trimTitle" style="margin:0 0 10px">Выбери отрезок</h3>
+    <video id="trimVid" playsinline></video>
+    <div class="trim-tl" id="trimTl" title="Тяни ручки: слева — начало, справа — конец. Клик по шкале — перемотка">
+      <div class="trim-sel" id="trimSel"></div><div class="trim-ph" id="trimPh"></div>
+      <div class="trim-h a" id="trimA" title="Начало"></div><div class="trim-h b" id="trimB" title="Конец"></div>
+    </div>
+    <div class="trim-info"><span>Начало <b id="trimAo"></b></span><span>Конец <b id="trimBo"></b></span><span>Длина <b id="trimLo"></b></span><span class="grow"></span><span class="hint" style="margin:0">Пробел — пауза</span></div>
+    <div class="row" style="margin-top:8px">
+      <button id="trimPlay">▶ Проиграть отрезок</button><button id="trimSetA">⇤ Начало = сейчас</button><button id="trimSetB">Конец = сейчас ⇥</button>
+      <span class="grow"></span><button id="trimCancel">Отмена</button><button class="primary" id="trimOk">Готово</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast" hidden></div>
 <script src="/ui/app.js"></script>
 <script src="/ui/layout.js"></script>
 <script src="/ui/simple.js"></script>
 <script src="/ui/videos.js"></script>
 <script src="/ui/streamers.js"></script>
+<script src="/ui/trim.js"></script>
 </body>
 </html>

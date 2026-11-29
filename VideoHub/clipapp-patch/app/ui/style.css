@@ -332,4 +332,17 @@ body.tab-vid-on .tab-mom{display:none!important}
 .st-body{padding:8px 10px}
 .st-title{font-weight:600;font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 @media (max-width:900px){.st-layout{grid-template-columns:1fr}}
+/* «✂ Выбрать отрезок» */
+.trimbox{width:min(980px,94vw);padding:16px 18px;position:relative;display:flex;flex-direction:column;align-items:stretch;text-align:left}
+.trimbox>.row,.trimbox .trim-info{width:100%}
+.trimbox .trim-tl{align-self:stretch;width:auto}
+#trimVid{width:100%;max-height:56vh;background:#000;border-radius:10px;display:block;cursor:pointer}
+.trim-tl{position:relative;height:44px;margin:14px 8px 6px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;cursor:pointer;touch-action:none}
+.trim-sel{position:absolute;top:0;bottom:0;background:rgba(255,196,0,.22);border-top:2px solid var(--acc2);border-bottom:2px solid var(--acc2)}
+.trim-ph{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fff;margin-left:-1px;pointer-events:none}
+.trim-h{position:absolute;top:-6px;bottom:-6px;width:14px;margin-left:-7px;border-radius:5px;background:var(--grad);cursor:ew-resize;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.trim-h::after{content:"";position:absolute;left:5px;top:12px;bottom:12px;width:2px;border-radius:2px;background:rgba(0,0,0,.45)}
+.trim-info{display:flex;gap:18px;align-items:center;font-size:13px;color:var(--muted)}
+.trim-info b{color:var(--text);font-variant-numeric:tabular-nums}
+.mom .foot .trim-btn{padding:3px 8px;font-size:12px}
 [hidden]{display:none!important}
