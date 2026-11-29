@@ -127,7 +127,65 @@ function drawTo(ctx, W, H, opts = {}) {
     }
     ctx.restore();
   }
-  if (!opts.img) drawSubSample(ctx, W, H, !!opts.highlight);
+  if (!opts.img) { drawHlSample(ctx, W, H, !!opts.highlight); drawSubSample(ctx, W, H, !!opts.highlight); }
+}
+// текст сверху (заголовок) на превью — как в клипе; в окне его можно тянуть мышкой
+function hlText() {
+  const h = S.headline || {};
+  const t = h.mode === "custom" ? (h.text || "ТВОЙ ТЕКСТ [ЗДЕСЬ]") : h.mode === "title"
+    ? ((typeof AN !== "undefined" && AN && AN.moments && AN.moments[0] && AN.moments[0].title) || "Название клипа") : "";
+  return h.upper === false ? t : t.toUpperCase();
+}
+function drawHlSample(ctx, W, H, editable) {
+  const h = S.headline || {};
+  ED.hlBox = null;
+  if (!h.mode || h.mode === "off") return;
+  const txt = hlText(); if (!txt.trim()) return;
+  const size = Math.max(6, (+h.size || 84) * H / 1920), maxw = W * (+h.width || 88) / 100;
+  const toks = [];
+  txt.replace(/\[([^\]]*)\]|(\S+)/g, (_, a, b) => {
+    (a !== undefined ? a.split(/\s+/).filter(Boolean).map((w) => [w, 1]) : [[b, 0]]).forEach((x) => toks.push(x));
+  });
+  ctx.save();
+  ctx.font = `${size}px '${h.font || "Impact"}', Impact, sans-serif`; ctx.textBaseline = "top"; ctx.lineJoin = "round"; ctx.textAlign = "left";
+  const lines = []; let cur = [];
+  for (const t of toks) {
+    const test = cur.concat([t]).map((x) => x[0]).join(" ");
+    if (cur.length && ctx.measureText(test).width > maxw) { lines.push(cur); cur = [t]; } else cur.push(t);
+  }
+  if (cur.length) lines.push(cur);
+  const lh = size * (+h.line_gap || 112) / 100;
+  let y = H * (+h.y || 7) / 100;
+  const y0 = y, sw = size * (h.stroke ?? 9) / 100 * 2;
+  if (h.plate) {
+    const wmax = Math.max(...lines.map((ln) => ctx.measureText(ln.map((x) => x[0]).join(" ")).width));
+    ctx.globalAlpha = Math.max(0.1, Math.min(1, (h.plate_alpha ?? 65) / 100)); ctx.fillStyle = h.plate_color || "#000";
+    ctx.beginPath(); ctx.roundRect((W - wmax) / 2 - size * 0.45, y - size * 0.25, wmax + size * 0.9, lh * lines.length + size * 0.4, size * 0.3); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  for (const ln of lines) {
+    let x = (W - ctx.measureText(ln.map((q) => q[0]).join(" ")).width) / 2;
+    for (const [w, a] of ln) {
+      if (h.shadow) { const so = size * 0.07; ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillText(w, x + so, y + so); }
+      if (sw > 0) { ctx.lineWidth = sw; ctx.strokeStyle = h.stroke_color || "#0A080E"; ctx.strokeText(w, x, y); }
+      ctx.fillStyle = a ? (h.accent || "#FFC446") : (h.color || "#fff"); ctx.fillText(w, x, y);
+      x += ctx.measureText(w + " ").width;
+    }
+    y += lh;
+  }
+  ED.hlBox = { y0: (y0 - size * 0.3) / H * CHt, y1: (y + size * 0.1) / H * CHt };
+  if (editable) {
+    ctx.strokeStyle = ED.dragHl ? "#ffc400" : "rgba(255,196,0,.55)"; ctx.setLineDash([6, 5]); ctx.lineWidth = 2;
+    ctx.strokeRect(6, y0 - size * 0.3, W - 12, y - y0 + size * 0.4); ctx.setLineDash([]);
+    ctx.font = `600 ${Math.max(9, 11 * W / CW)}px Segoe UI`; ctx.fillStyle = "#ffc400"; ctx.textAlign = "right"; ctx.textBaseline = "alphabetic";
+    ctx.fillText("↕ текст — тяни", W - 12, y + size * 0.1 + 14 * W / CW);
+  }
+  ctx.restore();
+}
+function hlHit(e) {
+  if (!ED.hlBox) return false;
+  const y = edPt(e).y;
+  return y >= ED.hlBox.y0 && y <= ED.hlBox.y1;
 }
 // пример субтитров на превью — в окне их можно перетащить по высоте
 function drawSubSample(ctx, W, H, editable) {
@@ -255,7 +313,7 @@ async function openEditor() {
   const src = $("#source").value.trim().replace(/^"|"$/g, "");
   let m;
   try { m = await api("media_src", { path: src }); } catch (e) { toast(e.message, true); return; }
-  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode, subs: S.subs, shrink: S.shrink }));
+  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode, subs: S.subs, shrink: S.shrink, headline: S.headline }));
   ED.srcW = m.width || 16; ED.srcH = m.height || 9;
   ED.open = true;
   $("#layoutModal").hidden = false; $("#edLoading").hidden = false;
@@ -397,10 +455,16 @@ function slotAt(e) {
   return y >= sl.cam.y && y < sl.cam.y + sl.cam.h ? "cam" : "game";
 }
 $("#edCanvas").addEventListener("pointerdown", (e) => {
-  const sh = shrinkHit(e);
+  let sh = shrinkHit(e);
+  if (sh === "bg" && (hlHit(e) || subHit(e))) sh = null;   // текст и субтитры поверх фона — тянем их
   if (sh) {
     const p = edPt(e);
     ED.dragShrink = { mode: sh, y0: p.y, ys: +((S.shrink || {}).y ?? 50) };
+    $("#edCanvas").setPointerCapture(e.pointerId);
+    return;
+  }
+  if (hlHit(e) && !subHit(e)) {                            // тянем текст сверху по высоте
+    ED.dragHl = { y0: edPt(e).y, ys: +((S.headline || {}).y || 7) };
     $("#edCanvas").setPointerCapture(e.pointerId);
     return;
   }
@@ -416,6 +480,10 @@ $("#edCanvas").addEventListener("pointerdown", (e) => {
   $("#edCanvas").setPointerCapture(e.pointerId);
 });
 $("#edCanvas").addEventListener("pointermove", (e) => {
+  if (ED.dragHl) {
+    S.headline.y = Math.round(clamp(ED.dragHl.ys + (edPt(e).y - ED.dragHl.y0) / CHt * 100, 1, 85));
+    saveSoon(); return;
+  }
   if (ED.dragShrink) {
     const p = edPt(e), d = ED.dragShrink;
     if (d.mode === "corner") setShrink(Math.abs(p.x - CW / 2) * 2 / CW * 100, true);
@@ -431,7 +499,7 @@ $("#edCanvas").addEventListener("pointermove", (e) => {
     return;
   }
   const hov = shrinkHit(e);
-  $("#edCanvas").style.cursor = hov === "corner" ? "nwse-resize" : (hov === "bg" || subHit(e)) ? "ns-resize" : "";
+  $("#edCanvas").style.cursor = hov === "corner" ? "nwse-resize" : (hov === "bg" || subHit(e) || hlHit(e)) ? "ns-resize" : "";
   const d = ED.drag; if (!d) return;
   const sl = slots()[ED.slot];
   const dx = (e.clientX - d.x0) * d.sc, dy = (e.clientY - d.y0) * d.sc;
@@ -441,8 +509,8 @@ $("#edCanvas").addEventListener("pointermove", (e) => {
   setRegion(ED.slot, r);
 });
 const up = () => {
-  if (ED.dragShrink && typeof renderSettings === "function") renderSettings();
-  ED.drag = null; ED.dragSub = false; ED.dragShrink = null; syncSide();
+  if ((ED.dragShrink || ED.dragHl) && typeof renderSettings === "function") renderSettings();
+  ED.drag = null; ED.dragSub = false; ED.dragShrink = null; ED.dragHl = null; syncSide();
 };
 $("#edCanvas").addEventListener("pointerup", up);
 $("#edCanvas").addEventListener("pointercancel", up);

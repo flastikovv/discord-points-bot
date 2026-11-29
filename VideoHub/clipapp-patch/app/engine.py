@@ -334,6 +334,7 @@ def probe(path):
     if abs(rot) in (90, 270):
         w, h = h, w
     return {"path": path, "duration": dur, "width": w, "height": h, "fps": fps, "has_video": bool(v),
+            "title": ((js.get("format") or {}).get("tags") or {}).get("title") or "",
             "audio_tracks": [{"index": i, "codec": s.get("codec_name"), "channels": s.get("channels"),
                               "title": (s.get("tags") or {}).get("title") or (s.get("tags") or {}).get("handler_name") or "",
                               "lang": (s.get("tags") or {}).get("language", "")} for i, s in enumerate(auds)],
@@ -746,6 +747,16 @@ def active_ranges(feats, duration, frac):
     return [tuple(r) for r in rs]
 
 
+def source_title(info, path):
+    """Название исходника: тег title из файла, иначе имя файла без «[id]» и расширения (у скачанных клипов это их название)."""
+    t = ((info or {}).get("title") or "").strip()
+    if not t:
+        t = os.path.splitext(os.path.basename(path or ""))[0]
+        t = re.sub(r"\s*\[[A-Za-z0-9_-]{5,}\]\s*$", "", t)
+        t = re.sub(r"[_]+", " ", t).strip()
+    return t[:90]
+
+
 def manual_moments(s, duration):
     out = []
     if s.get("cut_mode") == "whole":                       # «Весь клип»: всё видео — один клип, эффекты на всю длину
@@ -850,8 +861,11 @@ def analyse(ctx, source, s):
     ctx.stage("thumbs")
     tdir = os.path.join(wd, "thumbs")
     os.makedirs(tdir, exist_ok=True)
+    st_ = source_title(info, source)
     for i, m in enumerate(moments):
         m["id"] = f"m{i}_{int(m['start'] * 10)}"
+        if not m.get("title") and st_ and (s.get("cut_mode") == "whole" or not (m.get("text") or "").strip()):
+            m["title"] = st_ if len(moments) == 1 else f"{st_} #{i + 1}"
         m["title"] = m.get("title") or make_title(m)
         th = os.path.join(tdir, f"{int(m['start'] * 10)}.jpg")
         if info["has_video"] and not os.path.isfile(th):
@@ -1059,6 +1073,11 @@ def font_path(name):
             b = os.path.splitext(os.path.basename(f))[0].lower().replace(" ", "").replace("-", "")
             if b.startswith(flat):
                 return f
+    for f in ("impact.ttf", "arialbd.ttf", "arial.ttf"):
+        if os.path.isfile(os.path.join(fd, f)):
+            return os.path.join(fd, f)
+    for f in glob.glob("/usr/share/fonts/**/DejaVuSans-Bold.ttf", recursive=True):
+        return f
     return os.path.join(fd, "impact.ttf")
 
 
@@ -1090,7 +1109,9 @@ def headline_png(path, text, part, W, H, s, fmt="crop"):
     size = int(float(hl.get("size", 84)) * k)
     f = ImageFont.truetype(font_path(hl.get("font", "Impact")), size)
     col, acc = _hex(hl.get("color", "#FFFFFF")), _hex(hl.get("accent", "#FFC446"), (255, 196, 70))
-    stroke = max(2, int(size * 0.09))
+    stroke = max(0, int(size * float(hl.get("stroke", 9)) / 100))
+    stroke_c = _hex(hl.get("stroke_color", "#0A080E"), (10, 8, 14))
+    shadow = hl.get("shadow", False)
     text = (text or "").strip()
     if (s.get("subs") or {}).get("censor", True):            # мат в тексте на видео — со звёздочкой (бл*ть)
         text = re.sub(r"[A-Za-zА-Яа-яЁё]+", lambda m: mask_mat(m.group(0)) if MAT.search(m.group(0)) else m.group(0), text)
@@ -1102,7 +1123,7 @@ def headline_png(path, text, part, W, H, s, fmt="crop"):
             toks += [(w, True) for w in mm.group(1).split()]
         else:
             toks.append((mm.group(2), False))
-    maxw = W * 0.88
+    maxw = W * max(40.0, min(100.0, float(hl.get("width", 88)))) / 100
     lines, cur = [], []
     for w, a in toks:
         test = " ".join(x for x, _ in cur + [(w, a)])
@@ -1113,7 +1134,7 @@ def headline_png(path, text, part, W, H, s, fmt="crop"):
             cur.append((w, a))
     if cur:
         lines.append(cur)
-    lh = int(size * 1.12)
+    lh = int(size * max(80.0, min(200.0, float(hl.get("line_gap", 112)))) / 100)
     y = int(H * float(hl.get("y", 7 if fmt != "blur" else 13)) / 100)
     plate = hl.get("plate", False)
     if lines and plate:
@@ -1126,7 +1147,10 @@ def headline_png(path, text, part, W, H, s, fmt="crop"):
     for ln in lines:
         x = (W - d.textlength(" ".join(w for w, _ in ln), font=f)) / 2
         for w, a in ln:
-            d.text((x, y), w, font=f, fill=acc if a else col, stroke_width=stroke, stroke_fill=(10, 8, 14))
+            if shadow:
+                so = max(2, int(size * 0.07))
+                d.text((x + so, y + so), w, font=f, fill=(0, 0, 0, 150), stroke_width=stroke, stroke_fill=(0, 0, 0, 150))
+            d.text((x, y), w, font=f, fill=acc if a else col, stroke_width=stroke, stroke_fill=stroke_c)
             x += d.textlength(w + " ", font=f)
         y += lh
     if part and hl.get("part_on", True):
@@ -1747,8 +1771,22 @@ def make_clips(ctx, an, moments, s):
 
 def _preview_key(an, m, s):
     """Одинаковый момент + одинаковые настройки = тот же предпросмотр: второй раз не рендерим."""
-    skip = ("out_dir", "dl_quality", "dl_section", "live_minutes", "live_from_start", "ranges")
-    ss = {k: v for k, v in s.items() if k not in skip}
+    skip = ("out_dir", "dl_quality", "dl_section", "live_minutes", "live_from_start", "ranges", "clip_count",
+            "min_len", "max_len", "cut_mode", "manual_kind", "use_llm", "keywords", "stream_scan", "active_share")
+
+    def norm(v):                                            # служебные поля и «дрожание» дробей окна кадра не в счёт
+        if isinstance(v, dict):
+            return {k: norm(x) for k, x in v.items() if not str(k).startswith("_")}
+        if isinstance(v, list):
+            return [norm(x) for x in v]
+        if isinstance(v, float):
+            return round(v, 3)
+        return v
+    ss = norm({k: v for k, v in s.items() if k not in skip})
+    if s.get("format") != "crop" or s.get("crop_mode") != "manual":
+        ss.pop("frame", None)
+    if s.get("format") != "stream":
+        ss.pop("stream", None)
     files = []                                              # если сам файл фона/баннера поменяли — рендерим заново
     for p in re.findall(r'"([A-Za-z]:[^"]+|/[^"]+)"', json.dumps(ss, ensure_ascii=False)):
         p = p.replace("\\\\", "\\")
@@ -1761,8 +1799,14 @@ def _preview_key(an, m, s):
         mt = os.path.getmtime(src)
     except OSError:
         mt = 0
-    raw = json.dumps([src, mt, round(float(m["start"]), 2), round(float(m["end"]), 2), m.get("_n", 0), m.get("_total", 1),
-                      ss, files], sort_keys=True, ensure_ascii=False, default=str)
+    title = m.get("title", "") if (s.get("headline") or {}).get("mode") == "title" else ""
+    raw = json.dumps([src, int(mt), round(float(m["start"]), 1), round(float(m["end"]), 1),
+                      (m.get("_n", 0), m.get("_total", 1)) if (s.get("headline") or {}).get("part_on") else 0,
+                      title, ss, files], sort_keys=True, ensure_ascii=False, default=str)
+    try:                                                    # для отладки: что вошло в ключ последнего предпросмотра
+        open(os.path.join(an["workdir"], "preview", "last_key.json"), "w", encoding="utf-8").write(raw)
+    except OSError:
+        pass
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 

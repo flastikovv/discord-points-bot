@@ -90,14 +90,15 @@ button.big{padding:11px 22px;font-size:15px}
 .mom .num{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.75);border-radius:14px;padding:3px 9px;font-weight:700;font-size:12px}
 .mom .dur{position:absolute;bottom:8px;right:8px;background:rgba(0,0,0,.75);border-radius:6px;padding:2px 7px;font-size:12px}
 .mom .body{padding:10px 11px;display:flex;flex-direction:column;gap:7px}
-.mom .times{display:flex;align-items:center;gap:4px}
+.mom .times{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .mom .times input{width:78px;text-align:center;padding:5px;font-variant-numeric:tabular-nums}
 .mom .times button{padding:4px 7px;font-size:12px}
 .mom .title{font-weight:600}
 .mom .txt{color:var(--muted);font-size:12.5px;max-height:54px;overflow:hidden;line-height:1.35}
 .mom .parts{display:flex;gap:4px;flex-wrap:wrap}
 .mom .parts span{font-size:11px;background:var(--panel2);border-radius:5px;padding:1px 6px;color:var(--muted)}
-.mom .foot{display:flex;justify-content:space-between;align-items:center}
+.mom .foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px}
+.mom .foot button{padding:5px 9px}
 .empty .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
 .empty .steps div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;color:var(--muted);line-height:1.45}
 .empty .steps b{display:block;font-size:26px;color:var(--acc);margin-bottom:4px}
@@ -269,7 +270,7 @@ body.simple [data-adv]{display:none!important}
 .bg-tile:hover .bg-x{display:grid}
 /* карточки моментов: вертикальное превью как будет в клипе */
 .mom .th canvas.vthumb{position:absolute;inset:0;width:100%;height:100%;background:#000}
-.moments:has(.mom.vert){grid-template-columns:repeat(auto-fill,minmax(178px,1fr))}
+.moments:has(.mom.vert){grid-template-columns:repeat(auto-fill,minmax(236px,1fr))}
 .mom.vert .th{aspect-ratio:9/16}
 .mom.vert .times input{width:64px}
 .mom.vert .times button{padding:3px 5px}

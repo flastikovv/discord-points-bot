@@ -123,7 +123,9 @@ function drawHlPrev() {
   const part = h.part_on ? `<div><span class="pt" style="background:${h.part_bg};color:${h.part_color};font-size:${h.part_size * k}px">${esc((h.part_tpl || "ЧАСТЬ {n}").replace("{n}", h.part_start || 1).replace("{total}", "5"))}</span></div>` : "";
   box.innerHTML = `<div style="${h.plate ? `background:${h.plate_color || "#000"}${Math.round((h.plate_alpha ?? 65) * 2.55).toString(16).padStart(2, "0")};border-radius:4px;padding:2px` : ""}">${html}</div>${part}`;
   box.style.top = h.y + "%"; box.style.fontFamily = `'${h.font}'`; box.style.fontSize = (h.size * k) + "px";
-  box.style.color = h.color; box.style.webkitTextStroke = `${h.size * k * 0.09}px #000`; box.style.paintOrder = "stroke fill";
+  box.style.color = h.color; box.style.webkitTextStroke = `${h.size * k * (h.stroke ?? 9) / 100 * 2}px ${h.stroke_color || "#0A080E"}`; box.style.paintOrder = "stroke fill";
+  box.style.lineHeight = ((h.line_gap || 112) / 100).toFixed(2); box.style.left = box.style.right = ((100 - (h.width || 88)) / 2) + "%";
+  box.style.textShadow = h.shadow ? `${h.size * k * 0.07}px ${h.size * k * 0.07}px 0 rgba(0,0,0,.6)` : "";
 }
 
 // ------------------------------------------------------------------------------------ presets
