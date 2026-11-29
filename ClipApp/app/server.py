@@ -36,6 +36,8 @@ DEFAULTS = {
                "game_src": "stream", "game_file": "",
                "divider": True, "div_color": "#ffc400", "div_w": 6},
     "frame": {"x": 0.342, "y": 0.0, "w": 0.316, "h": 1.0},
+    "hook": {"on": False, "secs": 1.6},
+    "autozoom": {"on": False, "strength": 15},
     "out_dir": "", "dl_quality": 1080, "live_minutes": 0, "live_from_start": False, "dl_section": "",
 }
 
@@ -60,6 +62,45 @@ def save_clips():
 
 
 STATE["clips"] = load_clips()
+
+# ---- стримеры и «чьё видео скачано»
+STREAMERS_F = os.path.join(DATA, "streamers.json")
+DL_META_F = os.path.join(DATA, "downloads", "meta.json")
+
+
+def load_streamers():
+    try:
+        return json.load(open(STREAMERS_F, encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def load_dl_meta():
+    try:
+        return json.load(open(DL_META_F, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_dl_meta(meta):
+    os.makedirs(os.path.dirname(DL_META_F), exist_ok=True)
+    json.dump(meta, open(DL_META_F, "w", encoding="utf-8"), ensure_ascii=False)
+
+
+def channel_from(s):
+    """Ник канала из ссылки Twitch/YouTube или из просто ника."""
+    s = (s or "").strip()
+    if re.search(r"clips\.twitch\.tv/", s, re.I):          # короткая ссылка на клип — ника в ней нет
+        return None
+    m = re.search(r"twitch\.tv/(?!videos/|directory/)([A-Za-z0-9_]{2,30})", s, re.I)
+    if m:
+        return m.group(1).lower()
+    m = re.search(r"youtube\.com/@([\w.-]{2,40})", s, re.I)
+    if m:
+        return "@" + m.group(1).lower()
+    if re.fullmatch(r"@?[A-Za-z0-9_.-]{2,40}", s):
+        return s.lower()
+    return None
 LOCK = threading.Lock()
 
 
@@ -641,6 +682,10 @@ class H(BaseHTTPRequestHandler):
                     p = engine.download(sub, url, s)
                     allow_media(p)
                     paths.append(p)
+                    ch = (d.get("channels") or {}).get(url) or d.get("channel") or channel_from(url)
+                    meta = load_dl_meta()
+                    meta[os.path.basename(p)] = {"channel": ch, "url": url}
+                    save_dl_meta(meta)
                 except engine.Cancelled:
                     raise
                 except Exception as e:
@@ -654,6 +699,60 @@ class H(BaseHTTPRequestHandler):
             return {"path": paths[-1], "count": len(paths), "errors": errors}
         start_job("download", fn)
         return {"ok": True}
+
+    # ---- стримеры: список каналов (+ пресет на каждого), топ-клипы за период
+    def api_streamers(self, d):
+        return {"items": load_streamers(), "presets": list_presets()}
+
+    def api_streamers_save(self, d):
+        items = []
+        for it in d.get("items") or []:
+            ch = channel_from(it.get("channel") or "") or (it.get("channel") or "").strip().lower()
+            if ch and ch not in [x["channel"] for x in items]:
+                items.append({"channel": ch, "preset": it.get("preset") or ""})
+        json.dump(items, open(STREAMERS_F, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        return {"items": items}
+
+    def api_streamer_clips(self, d):
+        """Топ клипов канала Twitch за период — через yt-dlp, без ключей."""
+        chans = d.get("channels") or [d.get("channel")]
+        rng = d.get("range") if d.get("range") in ("24hr", "7d", "30d", "all") else "7d"
+        py = sys.executable.replace("pythonw.exe", "python.exe")
+        out, errors = [], []
+        for ch in [c for c in chans if c]:
+            url = f"https://www.twitch.tv/{ch}/clips?filter=clips&range={rng}"
+            try:
+                r = subprocess.run([py, "-m", "yt_dlp", "--flat-playlist", "-J", "--playlist-end", str(int(d.get("limit", 30))), url],
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+                                   creationflags=engine.NOWIN)
+                js = json.loads(r.stdout or "{}")
+            except Exception as e:
+                errors.append(f"{ch}: {e}")
+                continue
+            if not js:
+                errors.append(f"{ch}: {(r.stderr or '').strip().splitlines()[-1:] or 'нет ответа'}")
+                continue
+            for e in js.get("entries") or []:
+                thumb = e.get("thumbnail") or ((e.get("thumbnails") or [{}])[-1].get("url"))
+                out.append({"channel": ch, "id": e.get("id"), "url": e.get("url") or e.get("webpage_url"),
+                            "title": e.get("title") or e.get("id"), "views": e.get("view_count") or 0,
+                            "duration": e.get("duration") or 0, "thumb": thumb if (thumb or "").startswith("https://") else None,
+                            "timestamp": e.get("timestamp") or 0})
+        out.sort(key=lambda x: -(x["views"] or 0))
+        return {"clips": out, "errors": errors}
+
+    def api_channel_preset(self, d):
+        """Чьё это видео и какой пресет к нему привязан."""
+        p = d.get("path") or ""
+        ch = None
+        if engine.is_url(p):
+            ch = channel_from(p)
+        elif p:
+            ch = (load_dl_meta().get(os.path.basename(p)) or {}).get("channel")
+        pr = next((x["preset"] for x in load_streamers() if x["channel"] == ch and x.get("preset")), "")
+        if pr and pr not in list_presets():
+            pr = ""
+        return {"channel": ch, "preset": pr}
 
     def _dl_dir(self):
         p = os.path.join(engine.DATA, "downloads")

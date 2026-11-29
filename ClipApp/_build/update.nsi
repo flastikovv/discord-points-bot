@@ -48,5 +48,6 @@ Section "Update"
   File "..\app\ui\layout.js"
   File "..\app\ui\simple.js"
   File "..\app\ui\videos.js"
+  File "..\app\ui\streamers.js"
   File "..\app\ui\style.css"
 SectionEnd

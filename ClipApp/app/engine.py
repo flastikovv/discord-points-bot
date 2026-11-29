@@ -1311,6 +1311,85 @@ def stream_layout_filter(s, W, H, col="", game_label=None, fps=30.0):
     return f + ",setsar=1[v0]"
 
 
+def _emotion_curve(feats, a, b):
+    """Насколько «горячо» в каждой четверти секунды клипа: крик/эмоции + смех + громкость (0..~2.2)."""
+    if not feats:
+        return None
+    def norm(x):
+        x = np.asarray(x, np.float32)
+        lo, hi = float(np.percentile(x, 10)), float(x.max())
+        return np.clip((x - lo) / (hi - lo), 0, 1) if hi - lo > 1e-6 else np.zeros_like(x)
+    exc, lau, db = (feat_slice(feats[k], a, b) for k in ("exc", "laugh", "db"))
+    n = min(len(exc), len(lau), len(db))
+    if n < 4:
+        return None
+    return norm(exc[:n]) + 0.7 * norm(lau[:n]) + 0.5 * norm(db[:n])
+
+
+def emotion_peaks(feats, a, b, count=4, min_gap=4.0):
+    """Моменты-пики эмоций внутри клипа (секунды от начала клипа) — для автозума."""
+    sc = _emotion_curve(feats, a, b)
+    if sc is None:
+        return []
+    thr = float(sc.mean() + sc.std())
+    order = np.argsort(-sc)
+    out = []
+    for i in order:
+        if sc[i] < thr or len(out) >= count:
+            break
+        t = i / 4.0
+        if 0.8 < t < (b - a) - 0.5 and all(abs(t - p) >= min_gap for p in out):
+            out.append(t)
+    return sorted(out)
+
+
+def hook_start(feats, a, b, secs):
+    """Начало самого яркого кусочка длиной secs (секунды от начала клипа) — его покажем в самом начале."""
+    sc = _emotion_curve(feats, a, b)
+    win = max(1, int(round(secs * 4)))
+    if sc is None or len(sc) <= win + 8:
+        return None
+    roll = np.convolve(sc, np.ones(win) / win, mode="valid")
+    roll[:8] = -1                                         # не берём самое начало — оно и так в начале
+    i = int(np.argmax(roll))
+    return max(0.0, i / 4.0 - 0.3)
+
+
+def autozoom_filter(peaks, W, H, fps, strength):
+    """Плавный «наезд» камеры на пиках эмоций: мягкий разгон ~0.9 с, удержание ~0.8 с, мягкий отъезд.
+    Считается с точностью до долей пикселя (perspective + cubic) — без дрожания, как у zoompan."""
+    z = max(0.03, min(0.4, float(strength) / 100))
+    t = f"(in/{fps:.3f})"
+    # косинусная «шапочка»: 1 на пике (±0.4 с), плавно до 0 за 0.9 с
+    bumps = [f"(0.5+0.5*cos(PI*min(1\\,max(0\\,abs({t}-{p:.2f})-0.4)/0.9)))" for p in peaks]
+    e = bumps[0]
+    for b in bumps[1:]:
+        e = f"max({e}\\,{b})"
+    Z = f"(1+{z:.3f}*{e})"
+    x0, x1 = f"W/2-W/2/{Z}", f"W/2+W/2/{Z}"
+    y0, y1 = f"H/2-H/2/{Z}", f"H/2+H/2/{Z}"
+    return (f"perspective=x0='{x0}':y0='{y0}':x1='{x1}':y1='{y0}':x2='{x0}':y2='{y1}':x3='{x1}':y3='{y1}':"
+            f"interpolation=cubic:eval=frame")
+
+
+def add_hook(ctx, path, h0, secs, venc, has_audio):
+    """Вставляет в начало клипа его самый яркий кусочек (хук), потом клип идёт с начала."""
+    tmp = path + ".hook.mp4"
+    fc = (f"[0:v]trim={h0:.3f}:{h0 + secs:.3f},setpts=PTS-STARTPTS,fade=t=out:st={max(0.0, secs - 0.12):.3f}:d=0.12:color=white[hv];"
+          f"[0:v]setpts=PTS-STARTPTS,fade=t=in:st=0:d=0.15:color=white[mv];")
+    if has_audio:
+        fc += (f"[0:a]atrim={h0:.3f}:{h0 + secs:.3f},asetpts=PTS-STARTPTS[ha];[0:a]asetpts=PTS-STARTPTS[ma];"
+               "[hv][ha][mv][ma]concat=n=2:v=1:a=1[v][a]")
+        maps = ["-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+    else:
+        fc += "[hv][mv]concat=n=2:v=1:a=0[v]"
+        maps = ["-map", "[v]"]
+    cmd = [TOOLS["ffmpeg"], "-y", "-v", "error", "-i", path, "-filter_complex", fc] + maps + venc + \
+          ["-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp]
+    ctx.run(cmd)
+    os.replace(tmp, path)
+
+
 def _media_len(path):
     try:
         r = subprocess.run([TOOLS["ffprobe"], "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
@@ -1378,6 +1457,12 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         chain += f",scale={W}:{H}" + ("," + col if col else "") + ",setsar=1[v0]"
     fc = [chain]
     last = "v0"
+    az = s.get("autozoom") or {}
+    if az.get("on") and fmt != "original":                  # автозум на эмоциях — до субтитров, чтобы текст не «прыгал»
+        peaks = [remap(p, segs) for p in emotion_peaks(feats, a, b)]
+        if peaks:
+            fc.append(f"[{last}]{autozoom_filter(peaks, W, H, fps, az.get('strength', 15))},setsar=1[vz]")
+            last = "vz"
     if s.get("subs", {}).get("on") and words:
         n = build_ass(os.path.join(tmp, "subs.ass"), words, a, b, segs, W, H, s)
         if n:
@@ -1474,6 +1559,16 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
     try:
         ctx.run(cmd, cwd=tmp, on_line=on_line)
         os.replace(out_path + ".part.mp4", out_path)
+        hk = s.get("hook") or {}
+        if hk.get("on") and fmt != "original":                 # хук: самый яркий кусочек — в самое начало
+            secs = min(4.0, max(0.8, float(hk.get("secs", 1.6) or 1.6)))
+            h = hook_start(feats, a, b, secs)
+            if h is not None:
+                h0 = remap(h, segs)
+                if h0 + secs <= D - 0.2:
+                    ctx.log(f"Хук: беру {secs:.1f} с с {h0:.1f} с и ставлю в начало")
+                    add_hook(ctx, out_path, h0, secs, venc, has_a)
+                    D += secs
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         if os.path.isfile(out_path + ".part.mp4"):
