@@ -1745,8 +1745,40 @@ def make_clips(ctx, an, moments, s):
     return {"clips": res}
 
 
+def _preview_key(an, m, s):
+    """Одинаковый момент + одинаковые настройки = тот же предпросмотр: второй раз не рендерим."""
+    skip = ("out_dir", "dl_quality", "dl_section", "live_minutes", "live_from_start", "ranges")
+    ss = {k: v for k, v in s.items() if k not in skip}
+    files = []                                              # если сам файл фона/баннера поменяли — рендерим заново
+    for p in re.findall(r'"([A-Za-z]:[^"]+|/[^"]+)"', json.dumps(ss, ensure_ascii=False)):
+        p = p.replace("\\\\", "\\")
+        try:
+            files.append((p, os.path.getmtime(p)))
+        except OSError:
+            pass
+    src = an["info"]["path"]
+    try:
+        mt = os.path.getmtime(src)
+    except OSError:
+        mt = 0
+    raw = json.dumps([src, mt, round(float(m["start"]), 2), round(float(m["end"]), 2), m.get("_n", 0), m.get("_total", 1),
+                      ss, files], sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
 def preview_clip(ctx, an, m, s):
     info = an["info"]
+    d = os.path.join(an["workdir"], "preview")
+    os.makedirs(d, exist_ok=True)
+    key = _preview_key(an, m, s)
+    out = os.path.join(d, f"pv_{key}.mp4")
+    if os.path.isfile(out) and os.path.getsize(out) > 1000:
+        ctx.log("Настройки не менялись — показываю готовый предпросмотр")
+        try:
+            os.utime(out, None)
+        except OSError:
+            pass
+        return {"file": out}
     ctx.plan([("speech", 1), ("render", 3)])
     words = []
     feats = load_feats(an)
@@ -1754,10 +1786,8 @@ def preview_clip(ctx, an, m, s):
         ctx.stage("speech")
         words = words_for(ctx, an, s, [(m["start"], m["end"])])
     ctx.stage("render")
-    d = os.path.join(an["workdir"], "preview")
-    os.makedirs(d, exist_ok=True)
-    out = os.path.join(d, f"{m.get('id', 'p')}_{int(time.time())}.mp4")
-    for f in glob.glob(os.path.join(d, "*.mp4")):
+    old = sorted(glob.glob(os.path.join(d, "*.mp4")), key=os.path.getmtime, reverse=True)
+    for f in old[7:]:                                        # храним последние 8 предпросмотров
         try:
             os.remove(f)
         except OSError:
