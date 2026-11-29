@@ -93,6 +93,13 @@
   </div>
   <div class="row" data-show="format=blur"><span class="lbl">Сдвиг влево ↔ вправо</span><input type="range" min="0" max="100" data-k="focus"><output data-o="focus" data-suf="%"></output></div>
   <div class="row" data-show="format=blur"><span class="lbl">Увеличение картинки</span><input type="range" min="1" max="2" step="0.05" data-k="zoom"><output data-o="zoom" data-suf="×"></output></div>
+  <label class="chk" data-show="format!=original"><input type="checkbox" data-k="shrink.on"> 🔲 Уменьшить видео в кадре (вокруг — фон)</label>
+  <div data-show="shrink.on&format!=original">
+    <div class="row"><span class="lbl">Размер видео</span><input type="range" min="40" max="100" data-k="shrink.size"><output data-o="shrink.size" data-suf="%"></output></div>
+    <div class="row"><span class="lbl">Выше ↕ ниже</span><input type="range" min="0" max="100" data-k="shrink.y"><output data-o="shrink.y" data-suf="%"></output></div>
+    <div class="row"><span class="lbl">Фон вокруг</span>
+      <div class="seg" data-k="shrink.bg"><button data-v="blur">Размытое видео</button><button data-v="black">Чёрный</button></div></div>
+  </div>
   <label class="chk"><input type="checkbox" data-k="hook.on"> 🔥 Хук: самый яркий момент — в начало клипа</label>
   <div class="row" data-show="hook.on"><span class="lbl">Длина хука</span><input type="range" min="0.8" max="4" step="0.1" data-k="hook.secs"><output data-o="hook.secs" data-suf=" с"></output></div>
   <label class="chk" title="Не включай для роликов, где зум уже есть в самом видео — иначе будет двойной"><input type="checkbox" data-k="autozoom.on"> 🎥 Плавный автозум на эмоциях (наезд на крик/смех)</label>
@@ -295,6 +302,7 @@
           <div class="ed-label"><span class="ed-n" id="edN2">2</span>Двигай и приближай</div>
           <div class="hint" id="edMoveHint">Тяни картинку мышкой прямо в превью. Колёсико мыши — ближе / дальше.</div>
           <div class="row"><span class="lbl ed-lbl">Приближение</span><input type="range" id="edZoom" min="1" max="6" step="0.01"><output id="edZoomO"></output></div>
+          <div class="row" title="Меньше 100% — видео меньше кадра, вокруг размытый фон"><span class="lbl ed-lbl">Размер в кадре</span><input type="range" id="edShrink" min="40" max="100"><output id="edShrinkO"></output></div>
           <div class="row"><button id="edCenter">По центру</button><button id="edReset">Сбросить</button></div>
         </div>
         <div class="ed-step" data-for="stream">

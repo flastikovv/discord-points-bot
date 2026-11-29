@@ -45,7 +45,7 @@ function fitAll() {
 }
 
 // --------------------------------------------------------------- отрисовка
-function drawTo(ctx, W, H, opts = {}) {
+function drawScene(ctx, W, H, opts = {}) {
   const k = W / CW;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   // источник: живое видео в окне или картинка (opts.img — кадр момента для карточки)
@@ -90,6 +90,31 @@ function drawTo(ctx, W, H, opts = {}) {
       ctx.fillStyle = ED.slot === "cam" ? "#ffc400" : "#e5322d"; ctx.fillRect(b.x * k + 8, b.y * k + 8, ctx.measureText(label).width + 12, 20 * k);
       ctx.fillStyle = ED.slot === "cam" ? "#120a05" : "#fff"; ctx.textAlign = "left"; ctx.fillText(label, b.x * k + 14, b.y * k + 22 * k);
     }
+  }
+}
+// «Уменьшить видео в кадре»: вся картинка меньше, вокруг — размытое видео или чёрный; субтитры поверх как в клипе
+function shrinkK() {
+  const sh = S.shrink || {};
+  return sh.on && S.format !== "original" ? clamp(+sh.size || 85, 40, 100) / 100 : 1;
+}
+function shrinkBox(W, H) {
+  const k = shrinkK(), w = W * k, h = H * k;
+  return { k, x: (W - w) / 2, y: (H - h) * clamp(+((S.shrink || {}).y ?? 50), 0, 100) / 100, w, h };
+}
+const _off = document.createElement("canvas");
+function drawTo(ctx, W, H, opts = {}) {
+  const b = shrinkBox(W, H);
+  if (b.k >= 0.995) drawScene(ctx, W, H, opts);
+  else {
+    if (_off.width !== W || _off.height !== H) { _off.width = W; _off.height = H; }
+    const o = _off.getContext("2d");
+    drawScene(o, W, H, opts);
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    if ((S.shrink || {}).bg !== "black") {
+      ctx.save(); ctx.filter = `blur(${Math.round(W / 40)}px) brightness(0.78) saturate(1.15)`;
+      ctx.drawImage(_off, -W * 0.05, -H * 0.05, W * 1.1, H * 1.1); ctx.restore();
+    }
+    ctx.drawImage(_off, b.x, b.y, b.w, b.h);
   }
   if (!opts.img) drawSubSample(ctx, W, H, !!opts.highlight);
 }
@@ -179,7 +204,16 @@ function syncSide() {
   const r = regionOf(ED.slot), z = maxW(ED.slot) / r.w;
   $("#edZoom").value = z; $("#edZoomO").textContent = z.toFixed(1) + "×";
   $("#edZoom").disabled = fileSlot;
+  const sk = Math.round(shrinkK() * 100);
+  $("#edShrink").value = sk; $("#edShrinkO").textContent = sk + "%";
 }
+function setShrink(v) {
+  v = clamp(Math.round(v), 40, 100);
+  S.shrink = Object.assign({ on: false, size: 85, y: 50, bg: "blur" }, S.shrink || {});
+  S.shrink.on = v < 100; S.shrink.size = v;
+  syncSide(); if (typeof renderSettings === "function") renderSettings(); saveSoon();
+}
+$("#edShrink").addEventListener("input", (e) => setShrink(+e.target.value));
 function setZoom(z, slot = ED.slot) {
   const r = regionOf(slot), w = maxW(slot) / clamp(z, 1, 6);
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
@@ -192,7 +226,7 @@ async function openEditor() {
   const src = $("#source").value.trim().replace(/^"|"$/g, "");
   let m;
   try { m = await api("media_src", { path: src }); } catch (e) { toast(e.message, true); return; }
-  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode, subs: S.subs }));
+  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode, subs: S.subs, shrink: S.shrink }));
   ED.srcW = m.width || 16; ED.srcH = m.height || 9;
   ED.open = true;
   $("#layoutModal").hidden = false; $("#edLoading").hidden = false;
@@ -327,7 +361,8 @@ $("#edReset").onclick = () => {
 // мышь в превью: клик выбирает часть, перетаскивание двигает картинку, колёсико — масштаб
 function slotAt(e) {
   const cv = $("#edCanvas"), b = cv.getBoundingClientRect();
-  const y = (e.clientY - b.top) / b.height * CHt;
+  const sb = shrinkBox(CW, CHt);
+  const y = ((e.clientY - b.top) / b.height * CHt - sb.y) / sb.k;
   if (!isStream()) return "frame";
   const sl = slots();
   return y >= sl.cam.y && y < sl.cam.y + sl.cam.h ? "cam" : "game";
@@ -341,7 +376,7 @@ $("#edCanvas").addEventListener("pointerdown", (e) => {
   ED.slot = slotAt(e); syncSide();
   if (isStream() && ED.slot === "game" && st().game_src === "file") return;
   const b = $("#edCanvas").getBoundingClientRect();
-  ED.drag = { x0: e.clientX, y0: e.clientY, r0: Object.assign({}, regionOf(ED.slot)), sc: CW / b.width };
+  ED.drag = { x0: e.clientX, y0: e.clientY, r0: Object.assign({}, regionOf(ED.slot)), sc: CW / b.width / shrinkK() };
   $("#edCanvas").setPointerCapture(e.pointerId);
 });
 $("#edCanvas").addEventListener("pointermove", (e) => {
@@ -367,13 +402,16 @@ $("#edCanvas").addEventListener("wheel", (e) => {
   ED.slot = slotAt(e);
   if (isStream() && ED.slot === "game" && st().game_src === "file") return;
   const z = maxW(ED.slot) / regionOf(ED.slot).w;
+  const sz = Math.round(shrinkK() * 100);
+  if (e.deltaY > 0 && z <= 1.001) { setShrink(sz - 4); return; }   // дальше некуда отдалять — уменьшаем видео в кадре
+  if (e.deltaY < 0 && sz < 100) { setShrink(sz + 4); return; }
   setZoom(z * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
 }, { passive: false });
 
 // мини-превью в боковой панели следит за ползунками
-document.addEventListener("input", (e) => { if (/^stream\./.test((e.target.dataset && e.target.dataset.k) || "")) drawLayoutMini(); });
+document.addEventListener("input", (e) => { if (/^(stream|shrink)\./.test((e.target.dataset && e.target.dataset.k) || "")) drawLayoutMini(); });
 document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-k^='stream.'],[data-k='format'],[data-k='crop_mode']")) setTimeout(drawLayoutMini, 0);
+  if (e.target.closest("[data-k^='stream.'],[data-k^='shrink.'],[data-k='format'],[data-k='crop_mode']")) setTimeout(drawLayoutMini, 0);
 });
 $("#source").addEventListener("change", () => { ED.srcW = 16; ED.srcH = 9; });
 

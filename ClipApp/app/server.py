@@ -38,6 +38,7 @@ DEFAULTS = {
     "frame": {"x": 0.342, "y": 0.0, "w": 0.316, "h": 1.0},
     "hook": {"on": False, "secs": 1.6},
     "autozoom": {"on": False, "strength": 15},
+    "shrink": {"on": False, "size": 85, "y": 50, "bg": "blur"},
     "out_dir": "", "dl_quality": 1080, "live_minutes": 0, "live_from_start": False, "dl_section": "",
 }
 

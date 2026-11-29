@@ -1485,6 +1485,19 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         chain += f",scale={W}:{H}" + ("," + col if col else "") + ",setsar=1[v0]"
     fc = [chain]
     last = "v0"
+    sh = s.get("shrink") or {}
+    size = max(40.0, min(100.0, float(sh.get("size", 85) or 85)))
+    if sh.get("on") and fmt != "original" and size < 99.5:  # видео меньше кадра, вокруг — размытый фон или чёрный
+        sw, shh = int(W * size / 100) // 2 * 2, int(H * size / 100) // 2 * 2
+        yo = int((H - shh) * max(0.0, min(100.0, float(sh.get("y", 50)))) / 100)
+        if sh.get("bg", "blur") == "black":
+            bgc = "[sa]drawbox=c=black:t=fill[sbg]"
+        else:
+            bgc = (f"[sa]scale={W // 4}:{H // 4},gblur=sigma=14,eq=brightness=-0.22:saturation=1.15,"
+                   f"scale={W}:{H}[sbg]")
+        fc.append(f"[v0]split=2[sa][sb];{bgc};[sb]scale={sw}:{shh}[sfg];"
+                  f"[sbg][sfg]overlay=(W-w)/2:{yo},setsar=1[vs]")
+        last = "vs"
     az = s.get("autozoom") or {}
     if az.get("on") and fmt != "original":                  # автозум на эмоциях — до субтитров, чтобы текст не «прыгал»
         peaks = [remap(p, segs) for p in emotion_peaks(feats, a, b)]
