@@ -116,6 +116,17 @@ function drawTo(ctx, W, H, opts = {}) {
     }
     ctx.drawImage(_off, b.x, b.y, b.w, b.h);
   }
+  if (opts.highlight) {                                    // уголки: тянешь — видео меньше / больше
+    const hs = 14 * W / CW;
+    ctx.save();
+    if (b.k < 0.995) { ctx.strokeStyle = "rgba(255,196,0,.9)"; ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2); ctx.setLineDash([]); }
+    ctx.fillStyle = "#ffc400"; ctx.strokeStyle = "#120a05"; ctx.lineWidth = 2;
+    for (const [x, y] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+      const px = clamp(x - hs / 2, 0, W - hs), py = clamp(y - hs / 2, 0, H - hs);
+      ctx.fillRect(px, py, hs, hs); ctx.strokeRect(px, py, hs, hs);
+    }
+    ctx.restore();
+  }
   if (!opts.img) drawSubSample(ctx, W, H, !!opts.highlight);
 }
 // пример субтитров на превью — в окне их можно перетащить по высоте
@@ -200,18 +211,30 @@ function syncSide() {
   const fileSlot = stream && ED.slot === "game" && s.game_src === "file";
   $("#edMoveHint").textContent = fileSlot
     ? "Фон растягивается на весь низ сам — двигать его не нужно."
-    : "Тяни картинку мышкой прямо в превью. Колёсико мыши — ближе / дальше.";
+    : "Тяни картинку мышкой. Жёлтые уголки — уменьшить видео в кадре, фон вокруг — выше/ниже. Колёсико — ближе / дальше.";
   const r = regionOf(ED.slot), z = maxW(ED.slot) / r.w;
   $("#edZoom").value = z; $("#edZoomO").textContent = z.toFixed(1) + "×";
   $("#edZoom").disabled = fileSlot;
   const sk = Math.round(shrinkK() * 100);
   $("#edShrink").value = sk; $("#edShrinkO").textContent = sk + "%";
 }
-function setShrink(v) {
+function setShrink(v, light) {
   v = clamp(Math.round(v), 40, 100);
   S.shrink = Object.assign({ on: false, size: 85, y: 50, bg: "blur" }, S.shrink || {});
   S.shrink.on = v < 100; S.shrink.size = v;
-  syncSide(); if (typeof renderSettings === "function") renderSettings(); saveSoon();
+  syncSide(); if (!light && typeof renderSettings === "function") renderSettings(); saveSoon();
+}
+// мышь → координаты холста превью; что под курсором: уголок видео / фон вокруг
+function edPt(e) {
+  const b = $("#edCanvas").getBoundingClientRect();
+  return { x: (e.clientX - b.left) / b.width * CW, y: (e.clientY - b.top) / b.height * CHt };
+}
+function shrinkHit(e) {
+  const p = edPt(e), sb = shrinkBox(CW, CHt), r = 16;
+  for (const [x, y] of [[sb.x, sb.y], [sb.x + sb.w, sb.y], [sb.x, sb.y + sb.h], [sb.x + sb.w, sb.y + sb.h]])
+    if (Math.abs(p.x - clamp(x, 7, CW - 7)) < r && Math.abs(p.y - clamp(y, 7, CHt - 7)) < r) return "corner";
+  if (sb.k < 0.995 && (p.x < sb.x || p.x > sb.x + sb.w || p.y < sb.y || p.y > sb.y + sb.h)) return "bg";
+  return null;
 }
 $("#edShrink").addEventListener("input", (e) => setShrink(+e.target.value));
 function setZoom(z, slot = ED.slot) {
@@ -368,6 +391,13 @@ function slotAt(e) {
   return y >= sl.cam.y && y < sl.cam.y + sl.cam.h ? "cam" : "game";
 }
 $("#edCanvas").addEventListener("pointerdown", (e) => {
+  const sh = shrinkHit(e);
+  if (sh) {
+    const p = edPt(e);
+    ED.dragShrink = { mode: sh, y0: p.y, ys: +((S.shrink || {}).y ?? 50) };
+    $("#edCanvas").setPointerCapture(e.pointerId);
+    return;
+  }
   if (subHit(e)) {                                         // тянем субтитры по высоте
     ED.dragSub = true;
     $("#edCanvas").setPointerCapture(e.pointerId);
@@ -380,12 +410,22 @@ $("#edCanvas").addEventListener("pointerdown", (e) => {
   $("#edCanvas").setPointerCapture(e.pointerId);
 });
 $("#edCanvas").addEventListener("pointermove", (e) => {
+  if (ED.dragShrink) {
+    const p = edPt(e), d = ED.dragShrink;
+    if (d.mode === "corner") setShrink(Math.abs(p.x - CW / 2) * 2 / CW * 100, true);
+    else {
+      const free = CHt * (1 - shrinkK());
+      if (free > 1) { S.shrink.y = Math.round(clamp(d.ys + (p.y - d.y0) / free * 100, 0, 100)); saveSoon(); }
+    }
+    return;
+  }
   if (ED.dragSub) {
     const b = $("#edCanvas").getBoundingClientRect();
     S.subs.y = Math.round(Math.min(95, Math.max(5, (e.clientY - b.top) / b.height * 100)));
     return;
   }
-  $("#edCanvas").style.cursor = subHit(e) ? "ns-resize" : "";
+  const hov = shrinkHit(e);
+  $("#edCanvas").style.cursor = hov === "corner" ? "nwse-resize" : (hov === "bg" || subHit(e)) ? "ns-resize" : "";
   const d = ED.drag; if (!d) return;
   const sl = slots()[ED.slot];
   const dx = (e.clientX - d.x0) * d.sc, dy = (e.clientY - d.y0) * d.sc;
@@ -394,7 +434,10 @@ $("#edCanvas").addEventListener("pointermove", (e) => {
   r.y = clamp(r.y - dy / sl.h * r.h, 0, 1 - r.h);
   setRegion(ED.slot, r);
 });
-const up = () => { ED.drag = null; ED.dragSub = false; syncSide(); };
+const up = () => {
+  if (ED.dragShrink && typeof renderSettings === "function") renderSettings();
+  ED.drag = null; ED.dragSub = false; ED.dragShrink = null; syncSide();
+};
 $("#edCanvas").addEventListener("pointerup", up);
 $("#edCanvas").addEventListener("pointercancel", up);
 $("#edCanvas").addEventListener("wheel", (e) => {
