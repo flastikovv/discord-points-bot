@@ -392,11 +392,14 @@ HALLU = ["продолжение следует", "субтитры", "реда�
 def _whisper_chunk(ctx, wav, wd, k, lang, on_frac):
     out = os.path.join(wd, f"w_{lang}_{k}.json")
     if os.path.isfile(out):
-        return json.load(open(out, encoding="utf-8"))
+        return drop_loops(json.load(open(out, encoding="utf-8")))
     a = max(0.0, k * GRID - 1.0)
     dur = GRID + 2.0
     cw = os.path.join(wd, f"chunk_{k}.wav")
-    subprocess.run([TOOLS["ffmpeg"], "-y", "-v", "error", "-ss", str(a), "-t", str(dur), "-i", wav, "-c", "copy", cw],
+    # оставляем полосу человеческого голоса и приглушаем ровный фон — меньше «слов» из музыки
+    subprocess.run([TOOLS["ffmpeg"], "-y", "-v", "error", "-ss", str(a), "-t", str(dur), "-i", wav,
+                    "-af", "highpass=f=100,lowpass=f=7000,afftdn=nf=-25,dynaudnorm=f=150:g=15",
+                    "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", cw],
                    check=True, creationflags=NOWIN)
     base = os.path.join(wd, f"chunk_{k}")
     threads = max(2, min(8, (os.cpu_count() or 4) - 2))
@@ -408,7 +411,20 @@ def _whisper_chunk(ctx, wav, wd, k, lang, on_frac):
         if m:
             on_frac(int(m.group(1)) / 100)
 
-    ctx.run(cmd, cwd=wd, on_line=on_line)
+    # -mc 0: без «памяти» прошлого текста — главная причина зацикливания («птицы птицы птицы»)
+    # -nth 0.7: строже отбрасывать куски без речи; -sns: не писать звуки/музыку словами (новые сборки)
+    extra = ["-mc", "0", "-nth", "0.7", "-sns"]
+    try:
+        ctx.run(cmd + extra, cwd=wd, on_line=on_line)
+    except Cancelled:
+        raise
+    except Exception:
+        try:
+            ctx.run(cmd + ["-mc", "0"], cwd=wd, on_line=on_line)   # старая сборка whisper без -nth/-sns
+        except Cancelled:
+            raise
+        except Exception:
+            ctx.run(cmd, cwd=wd, on_line=on_line)
     js = json.load(open(base + ".json", encoding="utf-8", errors="replace"))
     words = []
     lo, hi = k * GRID, (k + 1) * GRID
@@ -429,6 +445,7 @@ def _whisper_chunk(ctx, wav, wd, k, lang, on_frac):
             words[-1]["w"] += w
             words[-1]["e"] = round(t1, 3)
     words = [w for w in words if lo <= (w["t"] + w["e"]) / 2 < hi]
+    words = drop_loops(words)
     text = " ".join(w["w"] for w in words).lower()
     for h in HALLU:                                       # whisper hallucinations on silence
         if h in text and len(words) < 15:
@@ -440,6 +457,51 @@ def _whisper_chunk(ctx, wav, wd, k, lang, on_frac):
         except OSError:
             pass
     return words
+
+
+_MUSIC = re.compile(r"^[\[\(*♪♫#~-]|музык|music|♪|♫|аплодисмент|applause|смех\]|laugh", re.I)
+
+
+def _norm(w):
+    return re.sub(r"[^\w]+", "", w.lower())
+
+
+def drop_loops(words):
+    """Убирает типичные галлюцинации whisper на музыке: одно слово/фраза много раз подряд, «[музыка]», ♪."""
+    words = [w for w in words if not _MUSIC.search(w["w"].strip())]
+    out, i = [], 0
+    while i < len(words):                       # одно слово 3+ раз подряд → оставляем одно («нет нет» не трогаем)
+        n, j = _norm(words[i]["w"]), i + 1
+        while j < len(words) and n and _norm(words[j]["w"]) == n:
+            j += 1
+        out += words[i:j] if j - i < 3 else [words[i]]
+        i = j
+    # повторяющиеся фразы из 2–4 слов («я тебя я тебя я тебя»): оставляем первое повторение
+    for size in (4, 3, 2):
+        i, res = 0, []
+        while i < len(out):
+            seq = [_norm(x["w"]) for x in out[i:i + size]]
+            j = i + size
+            reps = 0
+            while len(seq) == size and [_norm(x["w"]) for x in out[j:j + size]] == seq:
+                j += size
+                reps += 1
+            if reps >= 2:
+                res += out[i:i + size]
+                i = j
+            else:
+                res.append(out[i])
+                i += 1
+        out = res
+    # участок, где 70%+ слов одинаковые — это не речь
+    if len(out) >= 6:
+        cnt = {}
+        for w in out:
+            cnt[_norm(w["w"])] = cnt.get(_norm(w["w"]), 0) + 1
+        top = max(cnt.values())
+        if top / len(out) > 0.7:
+            return []
+    return out
 
 
 def transcribe(ctx, wav, wd, lang, ranges, duration):
@@ -1142,7 +1204,7 @@ def _rect(r, dflt):
     return x, y, w, h
 
 
-def stream_layout_filter(s, W, H, col=""):
+def stream_layout_filter(s, W, H, col="", game_label=None, fps=30.0):
     """Стрим-раскладка 9:16: вебка (кусок исходника) сверху или снизу, игра — в остальной части."""
     st = s.get("stream") or {}
     cx, cy, cw, ch = _rect(st.get("cam"), {"x": 0, "y": 0, "w": 0.28, "h": 0.32})
@@ -1151,10 +1213,17 @@ def stream_layout_filter(s, W, H, col=""):
     GH = H - CH
     gf = min(max(float(st.get("game_focus", 50)), 0), 100) / 100
     cf = min(max(float(st.get("cam_focus", 50)), 0), 100) / 100
-    f = "split=2[sc][sg];"
+    if game_label:
+        f = "null[sc];"
+        f += (f"[{game_label}]fps={fps:.3f},setpts=PTS-STARTPTS,scale={W}:{GH}:force_original_aspect_ratio=increase,"
+              f"crop={W}:{GH},setsar=1[game];")
+    else:
+        f = "split=2[sc][sg];"
     f += (f"[sc]crop=iw*{cw:.4f}:ih*{ch:.4f}:iw*{cx:.4f}:ih*{cy:.4f},"
           f"scale={W}:{CH}:force_original_aspect_ratio=increase,crop={W}:{CH}:(iw-ow)*{cf:.3f}:(ih-oh)/2,setsar=1[cam];")
-    if st.get("game_fit") == "fit":   # игра целиком, по бокам размытый фон
+    if game_label:
+        pass
+    elif st.get("game_fit") == "fit":   # игра целиком, по бокам размытый фон
         f += (f"[sg]crop=iw*{gw:.4f}:ih*{gh:.4f}:iw*{gx:.4f}:ih*{gy:.4f},split=2[gb][gf];"
               f"[gb]scale={W // 4}:{GH // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{GH // 4},gblur=sigma=10,"
               f"eq=brightness=-0.2,scale={W}:{GH}[gbg];"
@@ -1207,7 +1276,20 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
     fmt = s.get("format", "crop")
     col = COLOR.get(s.get("color", "none"), "")
     chain = ",".join(vf)
-    if fmt == "crop":
+    st_ = s.get("stream") or {}
+    filler = st_.get("game_file") if fmt == "stream" and st_.get("game_src") == "file" else None
+    if filler and not os.path.isfile(filler):
+        filler = None
+    if filler:                                              # своё видео в нижней части (паркур, игра…), без звука, по кругу
+        inputs += ["-stream_loop", "-1", "-t", f"{D:.3f}", "-i", filler]
+    if fmt == "crop" and s.get("crop_mode") == "manual" and s.get("frame"):
+        x, y, w, h = _rect(s.get("frame"), {"x": 0.34, "y": 0, "w": 0.32, "h": 1})
+        chain += (f",crop=iw*{w:.4f}:ih*{h:.4f}:iw*{x:.4f}:ih*{y:.4f},"
+                  f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}")
+        if col:
+            chain += "," + col
+        chain += ",setsar=1[v0]"
+    elif fmt == "crop":
         fx = float(s.get("focus", 50)) / 100
         if s.get("crop_mode", "face") == "face":
             fx = face_focus(info, a, b)
@@ -1224,7 +1306,7 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         chain += f"[fga]crop=iw/{z:.3f}:ih:(iw-iw/{z:.3f})*{fx:.3f}:0,scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
         chain += f"[bg][fg]overlay=(W-w)/2:(H-h)/2" + ("," + col if col else "") + ",setsar=1[v0]"
     elif fmt == "stream":
-        chain += "," + stream_layout_filter(s, W, H, col)
+        chain += "," + stream_layout_filter(s, W, H, col, game_label="1:v" if filler else None, fps=fps)
     else:
         chain += f",scale={W}:{H}" + ("," + col if col else "") + ",setsar=1[v0]"
     fc = [chain]
@@ -1234,7 +1316,7 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         if n:
             fc.append(f"[{last}]ass=subs.ass[v1]")
             last = "v1"
-    idx = 1
+    idx = 2 if (fmt == "stream" and filler) else 1
     hl = s.get("headline", {})
     if hl.get("mode", "off") != "off" or (part and hl.get("part_on") and part[1] > 0):
         if headline_png(os.path.join(tmp, "headline.png"), headline_text(s, m), part if hl.get("part_on") else None,

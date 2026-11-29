@@ -33,7 +33,9 @@ DEFAULTS = {
     "meta": {"tags": "", "auto_tags": 4, "desc_tpl": "{title}\n\n{text}\n\n{tags}"},
     "stream": {"cam": {"x": 0.0, "y": 0.0, "w": 0.28, "h": 0.32}, "game": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
                "cam_pos": "top", "cam_h": 35, "cam_focus": 50, "game_focus": 50, "game_fit": "fill",
+               "game_src": "stream", "game_file": "",
                "divider": True, "div_color": "#9b6bff", "div_w": 6},
+    "frame": {"x": 0.342, "y": 0.0, "w": 0.316, "h": 1.0},
     "out_dir": "", "dl_quality": 1080, "live_minutes": 0, "live_from_start": False, "dl_section": "",
 }
 
@@ -261,9 +263,17 @@ def start_job(kind, fn):
     return ctx
 
 
+MEDIA_ALLOWED = set()   # исходники и фоновые видео, которые пользователь сам выбрал — их можно проигрывать в окне
+
+
+def allow_media(p):
+    if p and os.path.isfile(p):
+        MEDIA_ALLOWED.add(os.path.abspath(p).lower())
+
+
 def media_ok(p):
     p = os.path.abspath(p).lower()
-    return p.startswith(os.path.abspath(engine.WORK).lower())
+    return p.startswith(os.path.abspath(engine.WORK).lower()) or p in MEDIA_ALLOWED
 
 
 class H(BaseHTTPRequestHandler):
@@ -446,7 +456,25 @@ class H(BaseHTTPRequestHandler):
         p = d.get("path", "")
         if engine.is_url(p):
             return {"url": True}
+        allow_media(p)
         return {"info": engine.probe(p)}
+
+    def api_media_src(self, d):
+        """Путь к видео для живого предпросмотра кадра: выбранный файл или скачанный по ссылке."""
+        p = d.get("path") or ""
+        if not p or engine.is_url(p) or not os.path.isfile(p):
+            p = (STATE["analysis"] or {}).get("info", {}).get("path") or ""
+        if not p or not os.path.isfile(p):
+            raise RuntimeError("Сначала выбери видеофайл. Если вставил ссылку — нажми «Старт», чтобы видео скачалось, и открой окно снова")
+        allow_media(p)
+        info = engine.probe(p)
+        g = (load_settings().get("stream") or {}).get("game_file")
+        allow_media(g)
+        return {"path": p, "width": info["width"], "height": info["height"], "duration": info["duration"]}
+
+    def api_allow(self, d):
+        allow_media(d.get("path"))
+        return {"ok": True}
 
     def api_analyze(self, d):
         s = merge(d.get("settings"), DEFAULTS)

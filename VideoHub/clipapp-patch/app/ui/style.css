@@ -181,3 +181,33 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0
 .lay-rect i[data-h=nw]{left:-8px;top:-8px;cursor:nwse-resize}.lay-rect i[data-h=se]{right:-8px;bottom:-8px;cursor:nwse-resize}
 .lay-rect i[data-h=ne]{right:-8px;top:-8px;cursor:nesw-resize}.lay-rect i[data-h=sw]{left:-8px;bottom:-8px;cursor:nesw-resize}
 .lay-quick button{font-size:12px;padding:5px 9px}
+
+/* ===== Окно «Кадр клипа» ===== */
+.framecard{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px;margin:6px 0 8px;background:rgba(155,107,255,.06)}
+.framecard #layoutMini{width:54px;height:96px;border-radius:8px;border:1px solid var(--line);background:#000;flex:none}
+.framecard-body{display:flex;flex-direction:column;gap:6px;min-width:0}
+.framecard-body .hint{margin:0}
+.layoutbox{width:min(1040px,96vw);max-height:96vh;overflow:auto;padding:18px 20px 14px;position:relative}
+.ed{display:flex;gap:22px;align-items:flex-start}
+.ed-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+.ed-side h3{margin:0 0 2px;font-size:19px}
+.ed-step{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel2)}
+.ed-step[hidden]{display:none}
+.ed-label{font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.ed-n{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--grad);color:#fff;font-size:12px}
+.ed-lbl{min-width:96px!important;flex:0 0 96px!important}
+.ed-pick{display:flex;gap:8px}
+.slot{flex:1;padding:10px;font-weight:700;border-width:2px}
+.slot.cam.on{border-color:#3ddc97;background:rgba(61,220,151,.14);color:#fff}
+.slot.game.on{border-color:#9b6bff;background:rgba(155,107,255,.18);color:#fff}
+.ed-main{flex:none;width:405px}
+.ed-canvas-wrap{position:relative}
+#edCanvas{width:405px;height:720px;max-height:72vh;width:auto;aspect-ratio:9/16;display:block;margin:0 auto;border-radius:16px;border:1px solid var(--line);background:#000;cursor:grab;touch-action:none}
+#edCanvas:active{cursor:grabbing}
+.ed-loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);pointer-events:none}
+.ed-loading[hidden]{display:none}
+.ed-player{display:flex;gap:10px;align-items:center;margin:10px 0 4px}
+.ed-player button{width:42px;padding:7px 0}
+.ed-player input{flex:1}
+.ed-foot{justify-content:flex-end;margin-top:12px;gap:10px}
+@media (max-width:900px){.ed{flex-direction:column}.ed-main{width:100%}}

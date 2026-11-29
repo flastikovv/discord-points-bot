@@ -1,152 +1,276 @@
 "use strict";
-// ------------------------------------------------------------------ стрим: разметка вебки и игры
-// Подключается после app.js: использует его $, $$, S, api, media, fmt, toast, renderSettings, saveSoon.
-const LAY = { img: null, drag: null, backup: null };
+// ------------------------------------------------------------------ окно «Кадр клипа»
+// Подключается после app.js: использует его $, $$, S, api, media, fmt, toast, renderSettings, saveSoon, pick.
+// Двигаешь картинку прямо в превью 9:16, превью — живое видео.
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const ED = { vid: null, fill: null, srcW: 16, srcH: 9, slot: "cam", drag: null, backup: null, raf: 0, open: false };
+const CW = 405, CHt = 720;   // холст превью
 
-function layDefaults() {
-  const st = S.stream || (S.stream = {});
-  st.cam = Object.assign({ x: 0, y: 0, w: 0.28, h: 0.32 }, st.cam || {});
-  st.game = Object.assign({ x: 0, y: 0, w: 1, h: 1 }, st.game || {});
-  return st;
+const isStream = () => S.format === "stream";
+function st() {
+  const x = S.stream || (S.stream = {});
+  x.cam = Object.assign({ x: 0, y: 0, w: 0.28, h: 0.32 }, x.cam || {});
+  x.game = Object.assign({ x: 0, y: 0, w: 1, h: 1 }, x.game || {});
+  return x;
+}
+function frameRect() { return (S.frame = Object.assign({ x: 0.342, y: 0, w: 0.316, h: 1 }, S.frame || {})); }
+
+// Геометрия слотов на выходном кадре
+function slots() {
+  if (!isStream()) return { frame: { x: 0, y: 0, w: CW, h: CHt } };
+  const s = st();
+  const ch = Math.round(CHt * clamp(+s.cam_h || 35, 10, 70) / 100), gh = CHt - ch;
+  const top = s.cam_pos !== "bottom";
+  return { cam: { x: 0, y: top ? 0 : gh, w: CW, h: ch }, game: { x: 0, y: top ? ch : 0, w: CW, h: gh } };
+}
+function regionOf(slot) { return slot === "frame" ? frameRect() : st()[slot]; }
+function setRegion(slot, r) { if (slot === "frame") S.frame = r; else st()[slot] = r; }
+
+// Подгоняем область исходника под пропорции слота, чтобы ничего не растягивалось
+function fit(r, slot) {
+  const sl = slots()[slot];
+  if (!sl) return r;
+  const ratio = (sl.h / sl.w) * (ED.srcW / ED.srcH);    // h/w в долях исходника
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  let w = clamp(r.w, 0.03, 1), h = w * ratio;
+  if (h > 1) { h = 1; w = h / ratio; }
+  const x = clamp(cx - w / 2, 0, 1 - w), y = clamp(cy - h / 2, 0, 1 - h);
+  const q = (v) => Math.round(v * 10000) / 10000;
+  return { x: q(x), y: q(y), w: q(w), h: q(h) };
+}
+function maxW(slot) { const sl = slots()[slot]; const ratio = (sl.h / sl.w) * (ED.srcW / ED.srcH); return Math.min(1, 1 / ratio); }
+function fitAll() {
+  if (isStream()) { st().cam = fit(st().cam, "cam"); st().game = fit(st().game, "game"); }
+  else S.frame = fit(frameRect(), "frame");
 }
 
-// Рисует 9:16 раскладку из кадра — то же, что потом сделает ffmpeg
-function drawLayoutTo(cv, img, st) {
-  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+// --------------------------------------------------------------- отрисовка
+function drawTo(ctx, W, H, opts = {}) {
+  const k = W / CW;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  const CH = Math.round(H * clamp(+st.cam_h || 35, 10, 70) / 100), GH = H - CH;
-  const top = st.cam_pos !== "bottom";
-  const camY = top ? 0 : GH, gameY = top ? CH : 0;
-  if (!img || !img.naturalWidth) {
-    ctx.fillStyle = "rgba(61,220,151,.35)"; ctx.fillRect(0, camY, W, CH);
-    ctx.fillStyle = "rgba(155,107,255,.35)"; ctx.fillRect(0, gameY, W, GH);
-    return;
-  }
-  const iw = img.naturalWidth, ih = img.naturalHeight;
-  const part = (r, dy, dh, focus, fit) => {
-    const sx = r.x * iw, sy = r.y * ih, sw = r.w * iw, sh = r.h * ih;
-    ctx.save(); ctx.beginPath(); ctx.rect(0, dy, W, dh); ctx.clip();
-    if (fit) {
-      ctx.filter = "blur(8px) brightness(0.8)";
-      const k0 = Math.max(W / sw, dh / sh);
-      ctx.drawImage(img, sx, sy, sw, sh, (W - sw * k0) / 2, dy + (dh - sh * k0) / 2, sw * k0, sh * k0);
-      ctx.filter = "none";
-      const k = Math.min(W / sw, dh / sh);
-      ctx.drawImage(img, sx, sy, sw, sh, (W - sw * k) / 2, dy + (dh - sh * k) / 2, sw * k, sh * k);
+  const v = ED.vid, ready = v && v.readyState >= 2;
+  const sl = slots();
+  for (const [name, b] of Object.entries(sl)) {
+    const bx = b.x * k, by = b.y * k, bw = b.w * k, bh = b.h * k;
+    ctx.save(); ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.clip();
+    if (name === "game" && st().game_src === "file") {
+      const f = ED.fill;
+      if (f && f.readyState >= 2) {
+        const kk = Math.max(bw / f.videoWidth, bh / f.videoHeight);
+        ctx.drawImage(f, bx + (bw - f.videoWidth * kk) / 2, by + (bh - f.videoHeight * kk) / 2, f.videoWidth * kk, f.videoHeight * kk);
+      } else {
+        ctx.fillStyle = "#231c33"; ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = "#9d95b5"; ctx.font = `${14 * k}px Segoe UI`; ctx.textAlign = "center";
+        ctx.fillText("Выбери своё видео слева", bx + bw / 2, by + bh / 2);
+      }
+    } else if (ready) {
+      const r = regionOf(name);
+      ctx.drawImage(v, r.x * ED.srcW, r.y * ED.srcH, r.w * ED.srcW, r.h * ED.srcH, bx, by, bw, bh);
     } else {
-      const k = Math.max(W / sw, dh / sh), cw = W / k, ch = dh / k;
-      ctx.drawImage(img, sx + (sw - cw) * focus, sy + (sh - ch) / 2, cw, ch, 0, dy, W, dh);
+      ctx.fillStyle = name === "cam" ? "rgba(61,220,151,.25)" : "rgba(155,107,255,.25)"; ctx.fillRect(bx, by, bw, bh);
     }
     ctx.restore();
-  };
-  part(st.cam, camY, CH, (+st.cam_focus || 50) / 100, false);
-  part(st.game, gameY, GH, (+st.game_focus || 50) / 100, st.game_fit === "fit");
-  if (st.divider !== false && +st.div_w > 0) {
-    const dw = Math.max(1, (+st.div_w) * W / 1080);
-    ctx.fillStyle = st.div_color || "#9b6bff";
-    ctx.fillRect(0, (top ? CH : GH) - dw / 2, W, dw);
+  }
+  if (isStream()) {
+    const s = st();
+    if (s.divider !== false && +s.div_w > 0) {
+      const dw = Math.max(1, (+s.div_w) * W / 1080);
+      const y = (s.cam_pos !== "bottom" ? sl.cam.h : sl.game.h) * k;
+      ctx.fillStyle = s.div_color || "#9b6bff"; ctx.fillRect(0, y - dw / 2, W, dw);
+    }
+    if (opts.highlight) {
+      const b = sl[ED.slot];
+      ctx.strokeStyle = ED.slot === "cam" ? "#3ddc97" : "#9b6bff"; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+      ctx.strokeRect(b.x * k + 2, b.y * k + 2, b.w * k - 4, b.h * k - 4); ctx.setLineDash([]);
+      ctx.font = `600 ${12 * k}px Segoe UI`; const label = ED.slot === "cam" ? "ВЕБКА" : "НИЗ";
+      ctx.fillStyle = ED.slot === "cam" ? "#3ddc97" : "#9b6bff"; ctx.fillRect(b.x * k + 8, b.y * k + 8, ctx.measureText(label).width + 12, 20 * k);
+      ctx.fillStyle = ED.slot === "cam" ? "#0b0b0b" : "#fff"; ctx.textAlign = "left"; ctx.fillText(label, b.x * k + 14, b.y * k + 22 * k);
+    }
   }
 }
-
-function drawLayoutMini() {
-  const cv = $("#layoutMini");
-  if (!cv || S.format !== "stream") return;
-  drawLayoutTo(cv, LAY.img, layDefaults());
-}
-
-function layPlace() {
-  const st = layDefaults();
-  for (const k of ["cam", "game"]) {
-    const r = st[k], el = $(`.lay-rect[data-r=${k}]`);
-    el.style.left = r.x * 100 + "%"; el.style.top = r.y * 100 + "%";
-    el.style.width = r.w * 100 + "%"; el.style.height = r.h * 100 + "%";
-  }
-  drawLayoutTo($("#layPrev"), LAY.img, st);
+function redraw() {
+  const cv = $("#edCanvas");
+  if (cv && ED.open) drawTo(cv.getContext("2d"), cv.width, cv.height, { highlight: true });
   drawLayoutMini();
 }
+function loop() {
+  redraw();
+  if (ED.vid && !ED.vid.paused) {
+    $("#edTime").value = ED.vid.currentTime; $("#edTimeO").textContent = fmt(ED.vid.currentTime);
+  }
+  ED.raf = ED.open ? requestAnimationFrame(loop) : 0;
+}
+function drawLayoutMini() {
+  const cv = $("#layoutMini");
+  if (!cv || !["crop", "stream"].includes(S.format)) return;
+  drawTo(cv.getContext("2d"), cv.width, cv.height, {});
+  const t = $("#frameTitle"), h = $("#frameHint");
+  if (t) t.textContent = isStream() ? "Вебка + низ" : "Что видно в клипе";
+  if (h) h.textContent = isStream()
+    ? "Выбери, где вебка и что внизу — двигай картинку мышкой прямо в превью."
+    : "Выбери, какая часть видео попадёт в вертикальный кадр, и посмотри, как будет.";
+}
 
-async function layLoadFrame(t) {
+// --------------------------------------------------------------- панель слева
+function syncSide() {
+  const stream = isStream();
+  $$("#layoutModal [data-for=stream]").forEach((el) => { el.hidden = !stream; });
+  $("#edTitle").textContent = stream ? "Стрим: вебка + низ" : "Кадр клипа";
+  $("#edN2").textContent = stream ? "2" : "1";
+  if (!stream) ED.slot = "frame";
+  else if (ED.slot === "frame") ED.slot = "cam";
+  $$("#layoutModal .slot").forEach((b) => b.classList.toggle("on", b.dataset.slot === ED.slot));
+  const s = st();
+  $$("#edGameSrc button").forEach((b) => b.classList.toggle("on", (s.game_src || "stream") === b.dataset.v));
+  $$("#edCamPos button").forEach((b) => b.classList.toggle("on", (s.cam_pos || "top") === b.dataset.v));
+  $("#edCamH").value = s.cam_h || 35; $("#edCamHO").textContent = (s.cam_h || 35) + "%";
+  $("#edFileRow").hidden = s.game_src !== "file";
+  $("#edFileName").textContent = s.game_file ? s.game_file.split(/[\\/]/).pop() : "файл не выбран";
+  const fileSlot = stream && ED.slot === "game" && s.game_src === "file";
+  $("#edMoveHint").textContent = fileSlot
+    ? "Своё видео растягивается на весь низ само — двигать его не нужно."
+    : "Тяни картинку мышкой прямо в превью. Колёсико мыши — ближе / дальше.";
+  const r = regionOf(ED.slot), z = maxW(ED.slot) / r.w;
+  $("#edZoom").value = z; $("#edZoomO").textContent = z.toFixed(1) + "×";
+  $("#edZoom").disabled = fileSlot;
+}
+function setZoom(z, slot = ED.slot) {
+  const r = regionOf(slot), w = maxW(slot) / clamp(z, 1, 6);
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  setRegion(slot, fit({ x: cx - w / 2, y: cy - (w * r.h / r.w) / 2, w, h: w * r.h / r.w }, slot));
+  syncSide();
+}
+
+// --------------------------------------------------------------- открыть / закрыть
+async function openEditor() {
   const src = $("#source").value.trim().replace(/^"|"$/g, "");
-  try {
-    const r = await api("frame", { path: /^https?:/i.test(src) ? "" : src, t });
-    $("#layT").max = Math.max(1, Math.floor(r.duration || 1));
-    $("#layT").value = Math.floor(r.t);
-    $("#layTo").textContent = fmt(r.t);
-    await new Promise((res) => {
-      const im = new Image();
-      im.onload = () => { LAY.img = im; $("#layImg").src = im.src; res(); };
-      im.onerror = res;
-      im.src = media(r.png);
-    });
-    layPlace();
-  } catch (e) { toast(e.message, true); }
+  let m;
+  try { m = await api("media_src", { path: src }); } catch (e) { toast(e.message, true); return; }
+  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode }));
+  ED.srcW = m.width || 16; ED.srcH = m.height || 9;
+  ED.open = true;
+  $("#layoutModal").hidden = false; $("#edLoading").hidden = false;
+  if (!isStream()) ED.slot = "frame";
+  fitAll(); syncSide();
+  const v = document.createElement("video");
+  v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = media(m.path);
+  v.addEventListener("loadeddata", () => {
+    $("#edLoading").hidden = true;
+    $("#edTime").max = v.duration || 1;
+    if (!v.currentTime) v.currentTime = Math.min((v.duration || 0) * 0.3, 600);
+  });
+  v.addEventListener("error", () => { $("#edLoading").textContent = "Не удалось открыть видео"; });
+  v.addEventListener("seeked", redraw);
+  ED.vid = v;
+  loadFill();
+  cancelAnimationFrame(ED.raf); ED.raf = requestAnimationFrame(loop);
 }
-
-$("#layoutBtn").onclick = async () => {
-  LAY.backup = JSON.parse(JSON.stringify(layDefaults()));
-  $("#layoutModal").hidden = false;
-  layPlace();
-  if (!LAY.img) await layLoadFrame(0);
-};
-function layClose(keep) {
-  if (!keep && LAY.backup) S.stream = LAY.backup;
-  $("#layoutModal").hidden = true;
+async function loadFill() {
+  const s = st();
+  if (ED.fill) { ED.fill.pause(); ED.fill = null; }
+  if (s.game_src !== "file" || !s.game_file) return;
+  await api("allow", { path: s.game_file }).catch(() => {});
+  const f = document.createElement("video");
+  f.muted = true; f.loop = true; f.playsInline = true; f.src = media(s.game_file);
+  f.addEventListener("loadeddata", () => { if (ED.vid && !ED.vid.paused) f.play().catch(() => {}); redraw(); });
+  ED.fill = f;
+}
+function closeEditor(keep) {
+  if (!keep && ED.backup) Object.assign(S, JSON.parse(JSON.stringify(ED.backup)));
+  if (keep && !isStream()) S.crop_mode = "manual";
+  ED.open = false;
+  if (ED.vid) { ED.vid.pause(); ED.vid.removeAttribute("src"); ED.vid.load(); }
+  if (ED.fill) { ED.fill.pause(); ED.fill = null; }
+  $("#layoutModal").hidden = true; $("#edPlay").textContent = "▶";
   renderSettings(); saveSoon();
+  if (keep) toast(isStream() ? "Раскладка сохранена. Сохрани пресет, чтобы потом выбрать её в один клик" : "Кадр сохранён — режим «Как настроил»");
 }
-$("#layoutX").onclick = () => layClose(false);
-$("#layCancel").onclick = () => layClose(false);
-$("#layOk").onclick = () => { layClose(true); toast("Раскладка сохранена. Сохрани пресет, чтобы использовать её для этого стримера и дальше"); };
-$("#layT").addEventListener("input", () => { $("#layTo").textContent = fmt(+$("#layT").value); });
-$("#layT").addEventListener("change", () => layLoadFrame(+$("#layT").value || 0.5));
 
-$$(".lay-quick [data-q]").forEach((b) => b.onclick = () => {
-  const st = layDefaults(), q = b.dataset.q;
-  if (q === "game") st.game = { x: 0, y: 0, w: 1, h: 1 };
-  else { const w = 0.28, h = 0.32; st.cam = { x: q[1] === "l" ? 0 : 1 - w, y: q[0] === "t" ? 0 : 1 - h, w, h }; }
-  layPlace();
+$("#layoutBtn").onclick = openEditor;
+$("#layoutX").onclick = () => closeEditor(false);
+$("#layCancel").onclick = () => closeEditor(false);
+$("#layOk").onclick = () => closeEditor(true);
+
+// плеер
+$("#edPlay").onclick = () => {
+  const v = ED.vid; if (!v) return;
+  if (v.paused) { v.play().catch(() => {}); ED.fill?.play().catch(() => {}); $("#edPlay").textContent = "❚❚"; }
+  else { v.pause(); ED.fill?.pause(); $("#edPlay").textContent = "▶"; }
+};
+$("#edTime").addEventListener("input", () => {
+  if (!ED.vid) return;
+  ED.vid.currentTime = +$("#edTime").value; $("#edTimeO").textContent = fmt(+$("#edTime").value);
 });
 
-// перетаскивание рамок и углов
-$("#layStage").addEventListener("pointerdown", (e) => {
-  const rectEl = e.target.closest(".lay-rect");
-  if (!rectEl) return;
+// левая панель
+$$("#layoutModal .slot").forEach((b) => b.onclick = () => { ED.slot = b.dataset.slot; syncSide(); });
+$$("#edGameSrc button").forEach((b) => b.onclick = async () => {
+  st().game_src = b.dataset.v;
+  if (b.dataset.v === "file" && !st().game_file) await pickFill();
+  syncSide(); loadFill();
+});
+async function pickFill() {
+  const p = await pick("video", st().game_file || "");
+  if (p) { st().game_file = p; ED.slot = "game"; }
+}
+$("#edFilePick").onclick = async () => { await pickFill(); syncSide(); loadFill(); };
+$$("#edCamPos button").forEach((b) => b.onclick = () => { st().cam_pos = b.dataset.v; fitAll(); syncSide(); });
+$("#edCamH").addEventListener("input", () => { st().cam_h = +$("#edCamH").value; fitAll(); syncSide(); });
+$("#edZoom").addEventListener("input", () => setZoom(+$("#edZoom").value));
+$("#edCenter").onclick = () => {
+  const r = regionOf(ED.slot);
+  setRegion(ED.slot, fit({ x: (1 - r.w) / 2, y: (1 - r.h) / 2, w: r.w, h: r.h }, ED.slot)); syncSide();
+};
+$("#edReset").onclick = () => {
+  const d = { cam: { x: 0, y: 0, w: 0.28, h: 0.32 }, game: { x: 0, y: 0, w: 1, h: 1 }, frame: { x: 0.3, y: 0, w: 0.4, h: 1 } }[ED.slot];
+  const r = fit(d, ED.slot);
+  if (ED.slot !== "cam") { r.x = (1 - r.w) / 2; r.y = (1 - r.h) / 2; }
+  setRegion(ED.slot, r); syncSide();
+};
+
+// мышь в превью: клик выбирает часть, перетаскивание двигает картинку, колёсико — масштаб
+function slotAt(e) {
+  const cv = $("#edCanvas"), b = cv.getBoundingClientRect();
+  const y = (e.clientY - b.top) / b.height * CHt;
+  if (!isStream()) return "frame";
+  const sl = slots();
+  return y >= sl.cam.y && y < sl.cam.y + sl.cam.h ? "cam" : "game";
+}
+$("#edCanvas").addEventListener("pointerdown", (e) => {
+  ED.slot = slotAt(e); syncSide();
+  if (isStream() && ED.slot === "game" && st().game_src === "file") return;
+  const b = $("#edCanvas").getBoundingClientRect();
+  ED.drag = { x0: e.clientX, y0: e.clientY, r0: Object.assign({}, regionOf(ED.slot)), sc: CW / b.width };
+  $("#edCanvas").setPointerCapture(e.pointerId);
+});
+$("#edCanvas").addEventListener("pointermove", (e) => {
+  const d = ED.drag; if (!d) return;
+  const sl = slots()[ED.slot];
+  const dx = (e.clientX - d.x0) * d.sc, dy = (e.clientY - d.y0) * d.sc;
+  const r = Object.assign({}, d.r0);
+  r.x = clamp(r.x - dx / sl.w * r.w, 0, 1 - r.w);
+  r.y = clamp(r.y - dy / sl.h * r.h, 0, 1 - r.h);
+  setRegion(ED.slot, r);
+});
+const up = () => { ED.drag = null; syncSide(); };
+$("#edCanvas").addEventListener("pointerup", up);
+$("#edCanvas").addEventListener("pointercancel", up);
+$("#edCanvas").addEventListener("wheel", (e) => {
   e.preventDefault();
-  LAY.drag = {
-    k: rectEl.dataset.r, h: e.target.dataset.h || "move", box: $("#layStage").getBoundingClientRect(),
-    x0: e.clientX, y0: e.clientY, r0: Object.assign({}, layDefaults()[rectEl.dataset.r]),
-  };
-  $("#layStage").setPointerCapture(e.pointerId);
-});
-$("#layStage").addEventListener("pointermove", (e) => {
-  const d = LAY.drag;
-  if (!d) return;
-  const dx = (e.clientX - d.x0) / d.box.width, dy = (e.clientY - d.y0) / d.box.height;
-  const r = Object.assign({}, d.r0), MIN = 0.05;
-  if (d.h === "move") {
-    r.x = clamp(r.x + dx, 0, 1 - r.w); r.y = clamp(r.y + dy, 0, 1 - r.h);
-  } else {
-    if (d.h.includes("w")) { const nx = clamp(r.x + dx, 0, r.x + r.w - MIN); r.w += r.x - nx; r.x = nx; }
-    if (d.h.includes("e")) r.w = clamp(r.w + dx, MIN, 1 - r.x);
-    if (d.h.includes("n")) { const ny = clamp(r.y + dy, 0, r.y + r.h - MIN); r.h += r.y - ny; r.y = ny; }
-    if (d.h.includes("s")) r.h = clamp(r.h + dy, MIN, 1 - r.y);
-  }
-  for (const key of ["x", "y", "w", "h"]) r[key] = Math.round(r[key] * 1000) / 1000;
-  layDefaults()[d.k] = r;
-  layPlace();
-});
-const layUp = () => { LAY.drag = null; };
-$("#layStage").addEventListener("pointerup", layUp);
-$("#layStage").addEventListener("pointercancel", layUp);
+  ED.slot = slotAt(e);
+  if (isStream() && ED.slot === "game" && st().game_src === "file") return;
+  const z = maxW(ED.slot) / regionOf(ED.slot).w;
+  setZoom(z * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+}, { passive: false });
 
-// живое обновление превью при движении ползунков в панели
-document.addEventListener("input", (e) => {
-  if (/^stream\./.test((e.target.dataset && e.target.dataset.k) || "")) {
-    drawLayoutMini();
-    if (!$("#layoutModal").hidden) layPlace();
-  }
-});
+// мини-превью в боковой панели следит за ползунками
+document.addEventListener("input", (e) => { if (/^stream\./.test((e.target.dataset && e.target.dataset.k) || "")) drawLayoutMini(); });
 document.addEventListener("click", (e) => {
-  if (e.target.closest("[data-k^='stream.'],[data-k='format']")) setTimeout(() => { drawLayoutMini(); if (!$("#layoutModal").hidden) layPlace(); }, 0);
+  if (e.target.closest("[data-k^='stream.'],[data-k='format'],[data-k='crop_mode']")) setTimeout(drawLayoutMini, 0);
 });
-$("#source").addEventListener("change", () => { LAY.img = null; });
+$("#source").addEventListener("change", () => { ED.srcW = 16; ED.srcH = 9; });
+document.addEventListener("keydown", (e) => {
+  if (!ED.open) return;
+  if (e.key === "Escape") closeEditor(false);
+  if (e.key === " " && e.target.tagName !== "INPUT") { e.preventDefault(); $("#edPlay").click(); }
+});

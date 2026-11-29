@@ -69,22 +69,26 @@
 <details><summary>3. Формат и звук</summary>
   <div class="row"><span class="lbl">Кадр</span>
     <div class="seg" data-k="format"><button data-v="crop">9:16 обрезка</button><button data-v="stream">Стрим: вебка + игра</button><button data-v="blur">Размытый фон</button><button data-v="original">Как есть</button></div></div>
-  <div data-show="format=stream" class="streambox">
-    <div class="row"><button class="primary" id="layoutBtn">▣ Разметить вебку и игру</button><canvas id="layoutMini" width="90" height="160" title="Как будет выглядеть"></canvas></div>
-    <div class="hint">Выдели мышкой на кадре, где вебка и где игра. Всё сохраняется в пресет — сделай по пресету на каждого стримера.</div>
-    <div class="row"><span class="lbl">Где вебка</span>
-      <div class="seg" data-k="stream.cam_pos"><button data-v="top">Сверху</button><button data-v="bottom">Снизу</button></div></div>
-    <div class="row"><span class="lbl">Размер вебки</span><input type="range" min="15" max="60" data-k="stream.cam_h"><output data-o="stream.cam_h" data-suf="% кадра"></output></div>
-    <div class="row"><span class="lbl">Вебка: сдвиг ↔</span><input type="range" min="0" max="100" data-k="stream.cam_focus"><output data-o="stream.cam_focus" data-suf="%"></output></div>
-    <div class="row"><span class="lbl">Игра</span>
-      <div class="seg" data-k="stream.game_fit"><button data-v="fill">На весь экран</button><button data-v="fit">Целиком + размытие</button></div></div>
-    <div class="row" data-show="stream.game_fit=fill"><span class="lbl">Игра: сдвиг ↔</span><input type="range" min="0" max="100" data-k="stream.game_focus"><output data-o="stream.game_focus" data-suf="%"></output></div>
-    <label class="chk"><input type="checkbox" data-k="stream.divider"> Полоса между вебкой и игрой</label>
-    <div class="row" data-show="stream.divider"><span class="lbl">Толщина и цвет</span><input type="range" min="2" max="24" data-k="stream.div_w"><output data-o="stream.div_w" data-suf=" px"></output><input type="color" data-k="stream.div_color"></div>
+  <div class="framecard" data-show="format=crop|format=stream">
+    <canvas id="layoutMini" width="108" height="192" title="Как будет выглядеть"></canvas>
+    <div class="framecard-body">
+      <b id="frameTitle">Что видно в клипе</b>
+      <div class="hint" id="frameHint">Открой окно, двигай картинку мышкой и сразу смотри, как получится.</div>
+      <button class="primary" id="layoutBtn">✎ Настроить кадр и посмотреть</button>
+    </div>
   </div>
   <div class="row" data-show="format=crop"><span class="lbl">Куда смотреть</span>
-    <div class="seg" data-k="crop_mode"><button data-v="face">На лица (авто)</button><button data-v="center">Центр</button><button data-v="manual">Вручную</button></div></div>
-  <div class="row" data-show="format=crop&crop_mode=manual|format=blur"><span class="lbl">Сдвиг влево ↔ вправо</span><input type="range" min="0" max="100" data-k="focus"><output data-o="focus" data-suf="%"></output></div>
+    <div class="seg" data-k="crop_mode"><button data-v="face">На лица (авто)</button><button data-v="center">Центр</button><button data-v="manual">Как настроил</button></div></div>
+  <div data-show="format=stream">
+    <div class="row"><span class="lbl">Где вебка</span>
+      <div class="seg" data-k="stream.cam_pos"><button data-v="top">Сверху</button><button data-v="bottom">Снизу</button></div></div>
+    <div class="row"><span class="lbl">Размер вебки</span><input type="range" min="15" max="60" data-k="stream.cam_h"><output data-o="stream.cam_h" data-suf="%"></output></div>
+    <div class="row"><span class="lbl">Внизу</span>
+      <div class="seg" data-k="stream.game_src"><button data-v="stream">Игра со стрима</button><button data-v="file">Своё видео</button></div></div>
+    <label class="chk"><input type="checkbox" data-k="stream.divider"> Полоса между вебкой и низом</label>
+    <div class="row" data-show="stream.divider"><span class="lbl">Толщина и цвет</span><input type="range" min="2" max="24" data-k="stream.div_w"><output data-o="stream.div_w" data-suf=" px"></output><input type="color" data-k="stream.div_color"></div>
+  </div>
+  <div class="row" data-show="format=blur"><span class="lbl">Сдвиг влево ↔ вправо</span><input type="range" min="0" max="100" data-k="focus"><output data-o="focus" data-suf="%"></output></div>
   <div class="row" data-show="format=blur"><span class="lbl">Увеличение картинки</span><input type="range" min="1" max="2" step="0.05" data-k="zoom"><output data-o="zoom" data-suf="×"></output></div>
   <label class="chk"><input type="checkbox" data-k="jumpcut"> Вырезать паузы (jump cut)</label>
   <div class="row" data-show="jumpcut"><span class="lbl">Пауза длиннее, с</span><input type="range" min="0.2" max="2" step="0.1" data-k="pause_thr"><output data-o="pause_thr" data-suf=" с"></output></div>
@@ -211,21 +215,40 @@
 </div>
 <div class="modal" id="layoutModal" hidden>
   <div class="mbox layoutbox">
-    <button class="x" id="layoutX">✕</button>
-    <div class="lay-head"><b>Разметка стрима</b>
-      <span class="lay-legend"><i class="lg cam"></i>Вебка <i class="lg game"></i>Игра</span>
-      <span class="grow"></span>
-      <span class="hint" style="margin:0">Тяни рамку за середину, размер — за углы</span></div>
-    <div class="lay-main">
-      <div class="lay-left">
-        <div class="lay-stage" id="layStage"><img id="layImg" alt=""><div class="lay-rect cam" data-r="cam"><span>ВЕБКА</span><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><div class="lay-rect game" data-r="game"><span>ИГРА</span><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
-        <div class="row"><span class="lbl" style="min-width:90px;flex-basis:90px">Кадр</span><input type="range" id="layT" min="0" max="100" value="30"><output id="layTo"></output></div>
-        <div class="row lay-quick"><span class="lbl" style="min-width:90px;flex-basis:90px">Вебка в углу</span>
-          <button data-q="tl">↖ слева сверху</button><button data-q="tr">↗ справа сверху</button><button data-q="bl">↙ слева снизу</button><button data-q="br">↘ справа снизу</button><button data-q="game">Игра = весь кадр</button></div>
+    <button class="x" id="layoutX" title="Закрыть">✕</button>
+    <div class="ed">
+      <div class="ed-side">
+        <h3 id="edTitle">Кадр клипа</h3>
+        <div class="ed-step" data-for="stream">
+          <div class="ed-label"><span class="ed-n">1</span>Что двигаешь</div>
+          <div class="ed-pick"><button data-slot="cam" class="slot cam">Вебка</button><button data-slot="game" class="slot game">Нижняя часть</button></div>
+          <div class="hint">Или просто нажми на нужную часть в превью.</div>
+        </div>
+        <div class="ed-step">
+          <div class="ed-label"><span class="ed-n" id="edN2">2</span>Двигай и приближай</div>
+          <div class="hint" id="edMoveHint">Тяни картинку мышкой прямо в превью. Колёсико мыши — ближе / дальше.</div>
+          <div class="row"><span class="lbl ed-lbl">Приближение</span><input type="range" id="edZoom" min="1" max="6" step="0.01"><output id="edZoomO"></output></div>
+          <div class="row"><button id="edCenter">По центру</button><button id="edReset">Сбросить</button></div>
+        </div>
+        <div class="ed-step" data-for="stream">
+          <div class="ed-label"><span class="ed-n">3</span>Что показывать внизу</div>
+          <div class="seg" id="edGameSrc"><button data-v="stream">Игра со стрима</button><button data-v="file">Своё видео</button></div>
+          <div class="row" id="edFileRow"><button id="edFilePick">Выбрать видео…</button><span id="edFileName" class="hint" style="margin:0"></span></div>
+          <div class="hint">«Своё видео» — например паркур, Minecraft или Subway Surfers: идёт без звука, по кругу.</div>
+        </div>
+        <div class="ed-step" data-for="stream">
+          <div class="ed-label"><span class="ed-n">4</span>Вебка</div>
+          <div class="row"><span class="lbl ed-lbl">Где</span><div class="seg" id="edCamPos"><button data-v="top">Сверху</button><button data-v="bottom">Снизу</button></div></div>
+          <div class="row"><span class="lbl ed-lbl">Размер</span><input type="range" id="edCamH" min="15" max="60"><output id="edCamHO"></output></div>
+        </div>
       </div>
-      <div class="lay-right"><canvas id="layPrev" width="270" height="480"></canvas><div class="hint" style="text-align:center">Так будет в клипе</div></div>
+      <div class="ed-main">
+        <div class="ed-canvas-wrap"><canvas id="edCanvas" width="405" height="720"></canvas><div class="ed-loading" id="edLoading">Загружаю видео…</div></div>
+        <div class="ed-player"><button id="edPlay" title="Пуск / пауза">▶</button><input type="range" id="edTime" min="0" max="100" step="0.1" value="0"><span id="edTimeO">0:00</span></div>
+        <div class="hint" style="text-align:center">Живой предпросмотр клипа (субтитры и текст добавятся при экспорте)</div>
+      </div>
     </div>
-    <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="layCancel">Отмена</button><button class="primary" id="layOk">Готово</button></div>
+    <div class="row ed-foot"><button id="layCancel">Отмена</button><button class="primary" id="layOk">Готово</button></div>
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
