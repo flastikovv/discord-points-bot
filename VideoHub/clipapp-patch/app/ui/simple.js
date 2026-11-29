@@ -18,12 +18,21 @@ function markAdvanced() {
   }));
 }
 
+// раздел, в котором всё спрятано (например «Ссылки»), прячем целиком — чтобы не открывался пустым
+function markEmptySections() {
+  $$("details").forEach((d) => {
+    const kids = [...d.children].filter((c) => c.tagName !== "SUMMARY");
+    if (kids.length && kids.every((c) => c.dataset.adv || c.matches("[data-adv]") || (c.tagName === "DETAILS" && c.dataset.adv))) d.dataset.adv = "1";
+  });
+}
+
 function applySimple(on) {
   document.body.classList.toggle("simple", on);
   try { localStorage.setItem("clipapp_simple", on ? "1" : "0"); } catch (_) { /* */ }
 }
 
 markAdvanced();
+markEmptySections();
 (() => {
   let on = true;
   try { on = localStorage.getItem("clipapp_simple") !== "0"; } catch (_) { /* */ }
