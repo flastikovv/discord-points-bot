@@ -627,7 +627,7 @@ def watchdog(srv):
         time.sleep(5)
         j = STATE["job"]
         busy = j and j.state["running"]
-        if not busy and time.time() - STATE["last_beat"] > 25:
+        if not busy and time.time() - STATE["last_beat"] > 180:
             log("window closed -> exit")
             srv.shutdown()
             break
