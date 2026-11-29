@@ -154,3 +154,30 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0
 .chip.no{color:#ff9daf;border-color:rgba(255,107,129,.35);background:rgba(255,107,129,.08)}
 .phone{background:linear-gradient(160deg,#3a2f5c,#1a1626 60%,#1f3a33)}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#2f2843;border-radius:10px;border:2px solid var(--bg)}
+
+/* ===== Стрим: вебка + игра ===== */
+.streambox{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:6px 0 8px;background:rgba(155,107,255,.05)}
+#layoutMini{width:45px;height:80px;border-radius:6px;border:1px solid var(--line);background:#000;margin-left:auto}
+.layoutbox{width:min(1180px,96vw);max-height:94vh;overflow:auto;padding:16px 18px}
+.lay-head{display:flex;align-items:center;gap:14px;margin:0 30px 10px 0}
+.lay-legend{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:13px}
+.lg{display:inline-block;width:12px;height:12px;border-radius:3px;margin-left:8px}
+.lg.cam{background:#3ddc97}.lg.game{background:#9b6bff}
+.grow{flex:1}
+.lay-main{display:flex;gap:18px;align-items:flex-start}
+.lay-left{flex:1;min-width:0}
+.lay-right{flex:none;width:270px}
+#layPrev{width:270px;height:480px;border-radius:14px;border:1px solid var(--line);background:#000;display:block}
+.lay-stage{position:relative;user-select:none;background:#000;border-radius:10px;overflow:hidden;line-height:0}
+.lay-stage img{width:100%;display:block;pointer-events:none;min-height:200px}
+.lay-rect{position:absolute;border:2px solid;cursor:move;box-sizing:border-box}
+.lay-rect span{position:absolute;left:6px;top:4px;font:700 11px/1.2 "Segoe UI",sans-serif;padding:2px 6px;border-radius:4px;color:#0b0b0b}
+.lay-rect.cam{border-color:#3ddc97;background:rgba(61,220,151,.14);z-index:2}
+.lay-rect.cam span{background:#3ddc97}
+.lay-rect.game{border-color:#9b6bff;background:rgba(155,107,255,.10);border-style:dashed;z-index:1}
+.lay-rect.game span{background:#9b6bff;color:#fff;top:auto;bottom:4px}
+.lay-rect i{position:absolute;width:14px;height:14px;background:#fff;border:2px solid currentColor;border-radius:3px}
+.lay-rect.cam i{color:#3ddc97}.lay-rect.game i{color:#9b6bff}
+.lay-rect i[data-h=nw]{left:-8px;top:-8px;cursor:nwse-resize}.lay-rect i[data-h=se]{right:-8px;bottom:-8px;cursor:nwse-resize}
+.lay-rect i[data-h=ne]{right:-8px;top:-8px;cursor:nesw-resize}.lay-rect i[data-h=sw]{left:-8px;bottom:-8px;cursor:nesw-resize}
+.lay-quick button{font-size:12px;padding:5px 9px}

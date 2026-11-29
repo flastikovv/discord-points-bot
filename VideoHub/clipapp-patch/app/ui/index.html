@@ -68,7 +68,20 @@
 
 <details><summary>3. Формат и звук</summary>
   <div class="row"><span class="lbl">Кадр</span>
-    <div class="seg" data-k="format"><button data-v="crop">9:16 обрезка</button><button data-v="blur">Размытый фон</button><button data-v="original">Как есть</button></div></div>
+    <div class="seg" data-k="format"><button data-v="crop">9:16 обрезка</button><button data-v="stream">Стрим: вебка + игра</button><button data-v="blur">Размытый фон</button><button data-v="original">Как есть</button></div></div>
+  <div data-show="format=stream" class="streambox">
+    <div class="row"><button class="primary" id="layoutBtn">▣ Разметить вебку и игру</button><canvas id="layoutMini" width="90" height="160" title="Как будет выглядеть"></canvas></div>
+    <div class="hint">Выдели мышкой на кадре, где вебка и где игра. Всё сохраняется в пресет — сделай по пресету на каждого стримера.</div>
+    <div class="row"><span class="lbl">Где вебка</span>
+      <div class="seg" data-k="stream.cam_pos"><button data-v="top">Сверху</button><button data-v="bottom">Снизу</button></div></div>
+    <div class="row"><span class="lbl">Размер вебки</span><input type="range" min="15" max="60" data-k="stream.cam_h"><output data-o="stream.cam_h" data-suf="% кадра"></output></div>
+    <div class="row"><span class="lbl">Вебка: сдвиг ↔</span><input type="range" min="0" max="100" data-k="stream.cam_focus"><output data-o="stream.cam_focus" data-suf="%"></output></div>
+    <div class="row"><span class="lbl">Игра</span>
+      <div class="seg" data-k="stream.game_fit"><button data-v="fill">На весь экран</button><button data-v="fit">Целиком + размытие</button></div></div>
+    <div class="row" data-show="stream.game_fit=fill"><span class="lbl">Игра: сдвиг ↔</span><input type="range" min="0" max="100" data-k="stream.game_focus"><output data-o="stream.game_focus" data-suf="%"></output></div>
+    <label class="chk"><input type="checkbox" data-k="stream.divider"> Полоса между вебкой и игрой</label>
+    <div class="row" data-show="stream.divider"><span class="lbl">Толщина и цвет</span><input type="range" min="2" max="24" data-k="stream.div_w"><output data-o="stream.div_w" data-suf=" px"></output><input type="color" data-k="stream.div_color"></div>
+  </div>
   <div class="row" data-show="format=crop"><span class="lbl">Куда смотреть</span>
     <div class="seg" data-k="crop_mode"><button data-v="face">На лица (авто)</button><button data-v="center">Центр</button><button data-v="manual">Вручную</button></div></div>
   <div class="row" data-show="format=crop&crop_mode=manual|format=blur"><span class="lbl">Сдвиг влево ↔ вправо</span><input type="range" min="0" max="100" data-k="focus"><output data-o="focus" data-suf="%"></output></div>
@@ -196,7 +209,27 @@
     <div class="hint">Это быстрый черновой просмотр (пол-разрешения). В экспорте будет полное качество.</div>
   </div>
 </div>
+<div class="modal" id="layoutModal" hidden>
+  <div class="mbox layoutbox">
+    <button class="x" id="layoutX">✕</button>
+    <div class="lay-head"><b>Разметка стрима</b>
+      <span class="lay-legend"><i class="lg cam"></i>Вебка <i class="lg game"></i>Игра</span>
+      <span class="grow"></span>
+      <span class="hint" style="margin:0">Тяни рамку за середину, размер — за углы</span></div>
+    <div class="lay-main">
+      <div class="lay-left">
+        <div class="lay-stage" id="layStage"><img id="layImg" alt=""><div class="lay-rect cam" data-r="cam"><span>ВЕБКА</span><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div><div class="lay-rect game" data-r="game"><span>ИГРА</span><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+        <div class="row"><span class="lbl" style="min-width:90px;flex-basis:90px">Кадр</span><input type="range" id="layT" min="0" max="100" value="30"><output id="layTo"></output></div>
+        <div class="row lay-quick"><span class="lbl" style="min-width:90px;flex-basis:90px">Вебка в углу</span>
+          <button data-q="tl">↖ слева сверху</button><button data-q="tr">↗ справа сверху</button><button data-q="bl">↙ слева снизу</button><button data-q="br">↘ справа снизу</button><button data-q="game">Игра = весь кадр</button></div>
+      </div>
+      <div class="lay-right"><canvas id="layPrev" width="270" height="480"></canvas><div class="hint" style="text-align:center">Так будет в клипе</div></div>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="layCancel">Отмена</button><button class="primary" id="layOk">Готово</button></div>
+  </div>
+</div>
 <div class="toast" id="toast" hidden></div>
 <script src="/ui/app.js"></script>
+<script src="/ui/layout.js"></script>
 </body>
 </html>

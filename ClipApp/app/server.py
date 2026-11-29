@@ -31,6 +31,9 @@ DEFAULTS = {
                  "upper": True, "plate": False, "y": 7, "secs": 0, "part_on": False, "part_tpl": "ЧАСТЬ {n}",
                  "part_start": 1, "part_size": 58, "part_bg": "#E53935", "part_color": "#FFFFFF"},
     "meta": {"tags": "", "auto_tags": 4, "desc_tpl": "{title}\n\n{text}\n\n{tags}"},
+    "stream": {"cam": {"x": 0.0, "y": 0.0, "w": 0.28, "h": 0.32}, "game": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
+               "cam_pos": "top", "cam_h": 35, "cam_focus": 50, "game_focus": 50, "game_fit": "fill",
+               "divider": True, "div_color": "#9b6bff", "div_w": 6},
     "out_dir": "", "dl_quality": 1080, "live_minutes": 0, "live_from_start": False, "dl_section": "",
 }
 
@@ -544,6 +547,28 @@ class H(BaseHTTPRequestHandler):
                     pass
         engine.banner_preview(bn, src, None if not an else an["info"]["duration"] * 0.3, out)
         return {"png": out}
+
+    def api_frame(self, d):
+        """Кадр исходника для разметки вебки/игры."""
+        p = d.get("path") or (STATE["analysis"] or {}).get("info", {}).get("path")
+        if not p or not os.path.isfile(p):
+            raise RuntimeError("Сначала выбери видеофайл (для ссылки — нажми «Старт», чтобы оно скачалось)")
+        t = float(d.get("t", 0) or 0)
+        dur = engine._media_len(p)
+        if not t:
+            t = dur * 0.3 if dur else 1.0
+        out = os.path.join(engine.WORK, f"frame_{int(time.time() * 1000) % 100000}.png")
+        for f in os.listdir(engine.WORK):
+            if f.startswith("frame_") and f.endswith(".png"):
+                try:
+                    os.remove(os.path.join(engine.WORK, f))
+                except OSError:
+                    pass
+        subprocess.run([engine.TOOLS["ffmpeg"], "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", p, "-frames:v", "1",
+                        "-vf", "scale='min(960,iw)':-2", out], creationflags=engine.NOWIN)
+        if not os.path.isfile(out):
+            raise RuntimeError("Не удалось взять кадр из видео")
+        return {"png": out, "t": t, "duration": dur}
 
     def api_banner_raw(self, d):
         p = d.get("path")

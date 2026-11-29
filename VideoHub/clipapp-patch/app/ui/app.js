@@ -58,7 +58,7 @@ function renderSettings() {
     } else if (v !== undefined && document.activeElement !== el) el.value = v;
   });
   $$("output[data-o]").forEach(o => o.textContent = getK(o.dataset.o) + (o.dataset.suf || ""));
-  applyShow(); drawSubPrev(); drawHlPrev();
+  applyShow(); drawSubPrev(); drawHlPrev(); if (typeof drawLayoutMini === 'function') drawLayoutMini();
 }
 function bindSettings() {
   $$("[data-k]").forEach(el => {

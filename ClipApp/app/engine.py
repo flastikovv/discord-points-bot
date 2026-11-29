@@ -1133,6 +1133,48 @@ def banner_xy(bn, W, H):
     return table.get(pos, table["br"])
 
 
+def _rect(r, dflt):
+    r = dict(dflt, **(r or {}))
+    x = min(max(float(r["x"]), 0.0), 0.98)
+    y = min(max(float(r["y"]), 0.0), 0.98)
+    w = min(max(float(r["w"]), 0.02), 1.0 - x)
+    h = min(max(float(r["h"]), 0.02), 1.0 - y)
+    return x, y, w, h
+
+
+def stream_layout_filter(s, W, H, col=""):
+    """Стрим-раскладка 9:16: вебка (кусок исходника) сверху или снизу, игра — в остальной части."""
+    st = s.get("stream") or {}
+    cx, cy, cw, ch = _rect(st.get("cam"), {"x": 0, "y": 0, "w": 0.28, "h": 0.32})
+    gx, gy, gw, gh = _rect(st.get("game"), {"x": 0, "y": 0, "w": 1, "h": 1})
+    CH = int(round(H * min(max(float(st.get("cam_h", 35)), 10), 70) / 100 / 2) * 2)
+    GH = H - CH
+    gf = min(max(float(st.get("game_focus", 50)), 0), 100) / 100
+    cf = min(max(float(st.get("cam_focus", 50)), 0), 100) / 100
+    f = "split=2[sc][sg];"
+    f += (f"[sc]crop=iw*{cw:.4f}:ih*{ch:.4f}:iw*{cx:.4f}:ih*{cy:.4f},"
+          f"scale={W}:{CH}:force_original_aspect_ratio=increase,crop={W}:{CH}:(iw-ow)*{cf:.3f}:(ih-oh)/2,setsar=1[cam];")
+    if st.get("game_fit") == "fit":   # игра целиком, по бокам размытый фон
+        f += (f"[sg]crop=iw*{gw:.4f}:ih*{gh:.4f}:iw*{gx:.4f}:ih*{gy:.4f},split=2[gb][gf];"
+              f"[gb]scale={W // 4}:{GH // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{GH // 4},gblur=sigma=10,"
+              f"eq=brightness=-0.2,scale={W}:{GH}[gbg];"
+              f"[gf]scale={W}:{GH}:force_original_aspect_ratio=decrease[gfg];"
+              f"[gbg][gfg]overlay=(W-w)/2:(H-h)/2,setsar=1[game];")
+    else:
+        f += (f"[sg]crop=iw*{gw:.4f}:ih*{gh:.4f}:iw*{gx:.4f}:ih*{gy:.4f},"
+              f"scale={W}:{GH}:force_original_aspect_ratio=increase,crop={W}:{GH}:(iw-ow)*{gf:.3f}:(ih-oh)/2,setsar=1[game];")
+    top = st.get("cam_pos", "top") != "bottom"
+    f += "[cam][game]vstack=inputs=2" if top else "[game][cam]vstack=inputs=2"
+    dw = int(float(st.get("div_w", 6) or 0)) if st.get("divider", True) else 0
+    if dw > 0:
+        c = str(st.get("div_color", "#9b6bff")).lstrip("#")
+        yline = (CH if top else GH) - dw // 2
+        f += f",drawbox=x=0:y={yline}:w={W}:h={dw}:color=0x{c}:t=fill"
+    if col:
+        f += "," + col
+    return f + ",setsar=1[v0]"
+
+
 def _media_len(path):
     try:
         r = subprocess.run([TOOLS["ffprobe"], "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
@@ -1181,6 +1223,8 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
                  f"eq=brightness=-0.22:saturation=1.2,scale={W}:{H}[bg];"
         chain += f"[fga]crop=iw/{z:.3f}:ih:(iw-iw/{z:.3f})*{fx:.3f}:0,scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
         chain += f"[bg][fg]overlay=(W-w)/2:(H-h)/2" + ("," + col if col else "") + ",setsar=1[v0]"
+    elif fmt == "stream":
+        chain += "," + stream_layout_filter(s, W, H, col)
     else:
         chain += f",scale={W}:{H}" + ("," + col if col else "") + ",setsar=1[v0]"
     fc = [chain]
