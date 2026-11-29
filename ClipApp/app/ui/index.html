@@ -108,7 +108,8 @@
   <label class="chk" title="Оставляет только места с речью. Для клипов с игрой, музыкой и криками лучше выключить"><input type="checkbox" data-k="jumpcut"> Вырезать паузы (jump cut) — оставляет только места с речью</label>
   <div class="row" data-show="jumpcut"><span class="lbl">Пауза длиннее, с</span><input type="range" min="0.2" max="2" step="0.1" data-k="pause_thr"><output data-o="pause_thr" data-suf=" с"></output></div>
   <label class="chk"><input type="checkbox" data-k="loudnorm"> Выровнять громкость до −14 LUFS</label>
-  <label class="chk"><input type="checkbox" data-k="beep"> Запикивать мат в звуке</label>
+  <label class="chk"><input type="checkbox" data-k="beep"> 🤬 Запикивать мат в звуке</label>
+  <label class="chk"><input type="checkbox" data-k="subs.censor"> 🤬 Мат в тексте и субтитрах со звёздочкой (бл*ть, с*ка)</label>
   <div class="row"><span class="lbl">Цвет</span>
     <div class="swatches" data-k="color">
       <button data-v="none"><i style="background:linear-gradient(135deg,#777,#aaa)"></i>Без</button>
@@ -136,7 +137,8 @@
     <div class="row"><span class="lbl">Слов на экране</span><input type="range" min="1" max="6" data-k="subs.words"><output data-o="subs.words"></output></div>
     <label class="chk"><input type="checkbox" data-k="subs.upper"> ЗАГЛАВНЫМИ</label>
     <label class="chk"><input type="checkbox" data-k="subs.pop"> Активное слово чуть крупнее</label>
-    <label class="chk"><input type="checkbox" data-k="subs.censor"> Скрывать мат в субтитрах (бл*ть, с*ка)</label>
+    <label class="chk"><input type="checkbox" data-k="subs.box"> Плашка под субтитрами</label>
+    <div class="row" data-show="subs.box"><span class="lbl">Цвет / прозрачность</span><input type="color" data-k="subs.box_color"><input type="range" min="10" max="100" data-k="subs.box_alpha"><output data-o="subs.box_alpha" data-suf="%"></output></div>
   </div>
 </details>
 
@@ -159,7 +161,8 @@
     <div class="row"><span class="lbl">Отступ сверху</span><input type="range" min="2" max="60" data-k="headline.y"><output data-o="headline.y" data-suf="%"></output></div>
     <div class="row"><span class="lbl">Показывать</span><input type="number" min="0" max="600" class="num" data-k="headline.secs" data-num><span class="unit">сек (0 = весь клип)</span></div>
     <label class="chk"><input type="checkbox" data-k="headline.upper"> ЗАГЛАВНЫМИ</label>
-    <label class="chk"><input type="checkbox" data-k="headline.plate"> Тёмная подложка под текстом</label>
+    <label class="chk"><input type="checkbox" data-k="headline.plate"> Плашка под текстом</label>
+    <div class="row" data-show="headline.plate"><span class="lbl">Цвет / прозрачность</span><input type="color" data-k="headline.plate_color"><input type="range" min="10" max="100" data-k="headline.plate_alpha"><output data-o="headline.plate_alpha" data-suf="%"></output></div>
   </div>
 </details>
 

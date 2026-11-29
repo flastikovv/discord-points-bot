@@ -96,6 +96,9 @@ function drawSubPrev() {
   const k = 240 / 1920;
   el.style.fontFamily = `'${sb.font}'`; el.style.fontSize = (sb.size * k) + "px";
   el.style.webkitTextStroke = `${Math.max(0, sb.outline * k * 1.4)}px #000`; el.style.paintOrder = "stroke fill";
+  el.style.background = sb.box ? (sb.box_color || "#000") + Math.round((sb.box_alpha ?? 70) * 2.55).toString(16).padStart(2, "0") : "";
+  el.style.left = el.style.right = sb.box ? "auto" : ""; el.style.padding = sb.box ? "1px 4px" : "";
+  if (sb.box) { el.style.left = "50%"; el.style.transform = "translateX(-50%)"; el.style.whiteSpace = "nowrap"; } else { el.style.transform = ""; el.style.whiteSpace = ""; }
   el.style.top = el.style.bottom = "";
   el.style.top = `calc(${subY()}% - 0.6em)`;
 }
@@ -118,7 +121,7 @@ function drawHlPrev() {
   const esc = s => s.replace(/[&<>]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;"}[c]));
   const html = esc(txt).replace(/\[([^\]]*)\]/g, `<span style="color:${h.accent}">$1</span>`);
   const part = h.part_on ? `<div><span class="pt" style="background:${h.part_bg};color:${h.part_color};font-size:${h.part_size * k}px">${esc((h.part_tpl || "ЧАСТЬ {n}").replace("{n}", h.part_start || 1).replace("{total}", "5"))}</span></div>` : "";
-  box.innerHTML = `<div style="${h.plate ? "background:#000a;border-radius:4px;padding:2px" : ""}">${html}</div>${part}`;
+  box.innerHTML = `<div style="${h.plate ? `background:${h.plate_color || "#000"}${Math.round((h.plate_alpha ?? 65) * 2.55).toString(16).padStart(2, "0")};border-radius:4px;padding:2px` : ""}">${html}</div>${part}`;
   box.style.top = h.y + "%"; box.style.fontFamily = `'${h.font}'`; box.style.fontSize = (h.size * k) + "px";
   box.style.color = h.color; box.style.webkitTextStroke = `${h.size * k * 0.09}px #000`; box.style.paintOrder = "stroke fill";
 }

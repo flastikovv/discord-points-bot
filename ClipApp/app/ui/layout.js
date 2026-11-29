@@ -148,6 +148,12 @@ function drawSubSample(ctx, W, H, editable) {
     gap *= kk; widths = widths.map((x) => x * kk);
   }
   let x = (W - widths.reduce((a, b) => a + b, 0) - gap * (txt.length - 1)) / 2;
+  if (sb.box) {                                            // плашка под субтитрами
+    const tw = widths.reduce((a, b) => a + b, 0) + gap * (txt.length - 1), pad = size * 0.18;
+    ctx.globalAlpha = Math.max(0.1, Math.min(1, (sb.box_alpha ?? 70) / 100));
+    ctx.fillStyle = sb.box_color || "#000"; ctx.fillRect(x - pad, y - size * 0.55 - pad, tw + pad * 2, size * 1.1 + pad * 2);
+    ctx.globalAlpha = 1;
+  }
   txt.forEach((w, i) => {
     ctx.lineWidth = Math.max(1, (+sb.outline || 7) * H / 1920 * 2);
     ctx.strokeStyle = "#000"; ctx.strokeText(w, x, y);

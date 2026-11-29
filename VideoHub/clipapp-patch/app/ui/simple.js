@@ -2,9 +2,9 @@
 // ------------------------------------------------------------------ простой режим: прячем редкие настройки
 // Подключается после app.js: использует его $ и $$.
 const ADV = ["active_share", "dl_quality", "dl_section", "live_from_start", "live_minutes", "stream_scan", "encoder", "quality",
-  "color", "pause_thr", "loudnorm", "beep", "keywords", "zoom", "focus",
-  "subs.outline", "subs.pop", "subs.upper", "subs.censor", "subs.words", "subs.active", "subs.position",
-  "headline.part_bg", "headline.part_color", "headline.part_start", "headline.part_tpl", "headline.plate", "headline.secs",
+  "color", "pause_thr", "loudnorm", "keywords", "zoom", "focus",
+  "subs.outline", "subs.pop", "subs.upper", "subs.words", "subs.active", "subs.position",
+  "headline.part_start", "headline.part_tpl", "headline.secs",
   "headline.upper", "headline.y", "headline.accent", "headline.size", "meta.desc_tpl", "meta.auto_tags",
   "stream.div_w", "stream.div_color", "stream.divider"];
 

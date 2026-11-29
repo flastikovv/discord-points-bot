@@ -983,6 +983,12 @@ def build_ass(path, words, a, b, segs, W, H, s):
             chunks.append(cur)
             cur = []
 
+    if sub.get("box"):                                     # плашка под субтитрами: цвет + прозрачность
+        al = 255 - int(255 * max(0, min(100, float(sub.get("box_alpha", 70)))) / 100)
+        box_c, bstyle, b_out, b_sh = "&H%02X%s&" % (al, hex_to_ass(sub.get("box_color", "#000000"))[4:]), 3, max(4, int(size * 0.18)), 0
+    else:
+        box_c, bstyle, b_out, b_sh = "&H00000000&", 1, outline, max(0, outline // 3)
+
     def ts(t):
         t = max(0.0, t)
         return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
@@ -1014,7 +1020,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Word,{font},{size},{base}&,{base}&,&H00000000&,&H64000000&,0,0,0,0,100,100,1,0,1,{outline},{max(0, outline // 3)},{align},{int(W * 0.06)},{int(W * 0.06)},{mv},1
+Style: Word,{font},{size},{base}&,{base}&,{box_c},&H64000000&,0,0,0,0,100,100,1,0,{bstyle},{b_out},{b_sh},{align},{int(W * 0.06)},{int(W * 0.06)},{mv},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -1086,6 +1092,8 @@ def headline_png(path, text, part, W, H, s, fmt="crop"):
     col, acc = _hex(hl.get("color", "#FFFFFF")), _hex(hl.get("accent", "#FFC446"), (255, 196, 70))
     stroke = max(2, int(size * 0.09))
     text = (text or "").strip()
+    if (s.get("subs") or {}).get("censor", True):            # мат в тексте на видео — со звёздочкой (бл*ть)
+        text = re.sub(r"[A-Za-zА-Яа-яЁё]+", lambda m: mask_mat(m.group(0)) if MAT.search(m.group(0)) else m.group(0), text)
     if hl.get("upper", True):
         text = text.upper()
     toks = []                                             # (word, accented)
@@ -1113,7 +1121,8 @@ def headline_png(path, text, part, W, H, s, fmt="crop"):
         bot = y + lh * len(lines) + int(size * 0.15)
         wmax = max(d.textlength(" ".join(x for x, _ in ln), font=f) for ln in lines)
         d.rounded_rectangle([(W - wmax) / 2 - size * 0.45, top, (W + wmax) / 2 + size * 0.45, bot],
-                            radius=int(size * 0.3), fill=(0, 0, 0, 165))
+                            radius=int(size * 0.3),
+                            fill=_hex(hl.get("plate_color", "#000000"), (0, 0, 0)) + (int(255 * max(0, min(100, float(hl.get("plate_alpha", 65)))) / 100),))
     for ln in lines:
         x = (W - d.textlength(" ".join(w for w, _ in ln), font=f)) / 2
         for w, a in ln:
