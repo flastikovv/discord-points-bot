@@ -451,6 +451,9 @@ HALLU = ["продолжение следует", "субтитры", "реда�
          "thanks for watching", "subtitles by", "amara.org", "dimatorzok", "корректор"]
 
 
+_WHISPER_FLAGS = None   # какой набор доп. ключей понимает установленный whisper (узнаём при первом запуске)
+
+
 def _whisper_chunk(ctx, wav, wd, k, lang, on_frac):
     out = os.path.join(wd, f"w_{lang}_{k}.json")
     if os.path.isfile(out):
@@ -475,18 +478,33 @@ def _whisper_chunk(ctx, wav, wd, k, lang, on_frac):
 
     # -mc 0: без «памяти» прошлого текста — главная причина зацикливания («птицы птицы птицы»)
     # -nth 0.7: строже отбрасывать куски без речи; -sns: не писать звуки/музыку словами (новые сборки)
-    extra = ["-mc", "0", "-nth", "0.7", "-sns"]
-    try:
-        ctx.run(cmd + extra, cwd=wd, on_line=on_line)
-    except Cancelled:
-        raise
-    except Exception:
+    # Старые сборки whisper на незнакомый ключ печатают справку и выходят «успешно», ничего не распознав —
+    # поэтому проверяем, появился ли файл, и пробуем ключи попроще. Удачный набор запоминаем.
+    global _WHISPER_FLAGS
+    sets = [_WHISPER_FLAGS] if _WHISPER_FLAGS is not None else [["-mc", "0", "-nth", "0.7", "-sns"], ["-mc", "0"], []]
+    last_err = None
+    for extra in sets:
         try:
-            ctx.run(cmd + ["-mc", "0"], cwd=wd, on_line=on_line)   # старая сборка whisper без -nth/-sns
+            if os.path.isfile(base + ".json"):
+                os.remove(base + ".json")
+        except OSError:
+            pass
+        try:
+            ctx.run(cmd + extra, cwd=wd, on_line=on_line)
         except Cancelled:
             raise
-        except Exception:
-            ctx.run(cmd, cwd=wd, on_line=on_line)
+        except Exception as e:
+            last_err = e
+            continue
+        if os.path.isfile(base + ".json"):
+            _WHISPER_FLAGS = extra
+            break
+    else:
+        if _WHISPER_FLAGS is not None:                    # запомненный набор вдруг перестал работать — пробуем все
+            _WHISPER_FLAGS = None
+            return _whisper_chunk(ctx, wav, wd, k, lang, on_frac)
+        raise RuntimeError("Не удалось распознать речь (whisper не создал результат). "
+                           + (str(last_err)[:300] if last_err else "Проверь, что whisper и модель на месте."))
     js = json.load(open(base + ".json", encoding="utf-8", errors="replace"))
     words = []
     lo, hi = k * GRID, (k + 1) * GRID
