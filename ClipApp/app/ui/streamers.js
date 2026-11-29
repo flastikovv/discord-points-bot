@@ -100,6 +100,7 @@ async function autoPresetFor(path) {
       const lr = await api("preset_load", { name: r.preset });
       S = lr.settings; $("#presetSel").value = r.preset; renderSettings(); renderBanners();
       toast(`Видео ${r.channel} — подставил пресет «${r.preset}»`);
+      if (typeof applyLengthRule === "function") setTimeout(applyLengthRule, 3600);
     }
   } catch (_) { /* */ }
 }

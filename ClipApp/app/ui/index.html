@@ -43,7 +43,8 @@
 
 <details open><summary>2. Нарезка</summary>
   <div class="row"><span class="lbl">Кто выбирает моменты</span>
-    <div class="seg" data-k="cut_mode"><button data-v="auto">Сама</button><button data-v="manual">Я выбираю</button></div></div>
+    <div class="seg" data-k="cut_mode"><button data-v="auto">Сама</button><button data-v="manual">Я выбираю</button><button data-v="whole">Весь клип</button></div></div>
+  <div class="hint" data-show="cut_mode=whole">Всё видео станет одним клипом — на него наложатся раскладка, фон, субтитры, хук и остальные эффекты. Удобно для Twitch-клипов.</div>
   <div data-show="cut_mode=auto">
     <div class="row"><span class="lbl">Сколько клипов</span><input type="range" min="1" max="30" data-k="clip_count"><input class="num" type="number" min="1" max="60" data-k="clip_count" data-num></div>
     <div class="row"><span class="lbl">Мин. длина, с</span><input type="range" min="5" max="180" data-k="min_len"><input class="num" type="number" min="3" max="600" data-k="min_len" data-num></div>
@@ -120,8 +121,10 @@
     <div class="row"><span class="lbl">Размер</span><input type="range" min="40" max="160" data-k="subs.size"><output data-o="subs.size"></output></div>
     <div class="row"><span class="lbl">Цвет / активное слово</span><input type="color" data-k="subs.color"><input type="color" data-k="subs.active"></div>
     <div class="row"><span class="lbl">Обводка</span><input type="range" min="0" max="16" data-k="subs.outline"><output data-o="subs.outline"></output></div>
-    <div class="row"><span class="lbl">Положение</span>
-      <div class="seg" data-k="subs.position"><button data-v="top">Сверху</button><button data-v="middle">Центр</button><button data-v="low">Ниже центра</button><button data-v="bottom">Снизу</button></div></div>
+    <div class="row"><span class="lbl">Высота субтитров</span><input type="range" min="5" max="95" data-k="subs.y"><output data-o="subs.y" data-suf="% от верха"></output></div>
+    <div class="row subpos"><span class="lbl"></span>
+      <button data-suby="16">Сверху</button><button data-suby="50">Центр</button><button data-suby="72">Ниже центра</button><button data-suby="88">Снизу</button></div>
+    <div class="hint">Ещё удобнее — перетащи субтитры мышкой в окне «Настроить кадр и посмотреть».</div>
     <div class="row"><span class="lbl">Слов на экране</span><input type="range" min="1" max="6" data-k="subs.words"><output data-o="subs.words"></output></div>
     <label class="chk"><input type="checkbox" data-k="subs.upper"> ЗАГЛАВНЫМИ</label>
     <label class="chk"><input type="checkbox" data-k="subs.pop"> Активное слово чуть крупнее</label>
@@ -310,7 +313,8 @@
       <div class="ed-main">
         <div class="ed-canvas-wrap"><canvas id="edCanvas" width="405" height="720"></canvas><div class="ed-loading" id="edLoading">Загружаю видео…</div></div>
         <div class="ed-player"><button id="edPlay" title="Пуск / пауза">▶</button><input type="range" id="edTime" min="0" max="100" step="0.1" value="0"><span id="edTimeO">0:00</span></div>
-        <div class="hint" style="text-align:center">Живой предпросмотр клипа (субтитры и текст добавятся при экспорте)</div>
+        <button class="primary" id="edQuick" style="width:100%;margin-top:4px">🎬 Посмотреть клип со всеми эффектами</button>
+        <div class="hint" style="text-align:center">Соберёт весь клип с субтитрами, текстом, баннерами, хуком и зумом. Для длинной записи стрима — минуту с текущего места (а каждый найденный момент целиком — кнопка ▶ на его карточке).</div>
       </div>
     </div>
     <div class="row ed-foot"><button id="layCancel">Отмена</button><button class="primary" id="layOk">Готово</button></div>

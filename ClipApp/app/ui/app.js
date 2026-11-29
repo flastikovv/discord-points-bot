@@ -90,16 +90,26 @@ function applyShow() {
 }
 function drawSubPrev() {
   const sb = S.subs || {}; const el = $("#subSample"); if (!el) return;
+  if (sb.y === undefined || sb.y === null || sb.y === "") { sb.y = subY(); const o = $('output[data-o="subs.y"]'); if (o) o.textContent = sb.y + "% от верха"; }
   const words = ["ЭТО", "БЫЛО", "НЕВЕРОЯТНО"].slice(0, Math.max(1, sb.words || 3));
   el.innerHTML = words.map((w, i) => `<span style="color:${i === 1 ? sb.active : sb.color};${i === 1 && sb.pop ? "font-size:112%" : ""}">${sb.upper ? w : w.toLowerCase()}</span>`).join(" ");
   const k = 240 / 1920;
   el.style.fontFamily = `'${sb.font}'`; el.style.fontSize = (sb.size * k) + "px";
   el.style.webkitTextStroke = `${Math.max(0, sb.outline * k * 1.4)}px #000`; el.style.paintOrder = "stroke fill";
   el.style.top = el.style.bottom = "";
-  const pos = sb.position;
-  if (pos === "top") el.style.top = "16%"; else if (pos === "middle") el.style.top = "46%";
-  else if (pos === "bottom") el.style.bottom = "8%"; else el.style.bottom = "24%";
+  el.style.top = `calc(${subY()}% - 0.6em)`;
 }
+// высота субтитров в % от верха кадра (старое «Положение» переводим в проценты)
+function subY() {
+  const sb = S.subs || {};
+  if (sb.y !== undefined && sb.y !== null && sb.y !== "") return +sb.y;
+  return { top: 16, middle: 50, low: 74, bottom: 90 }[sb.position] || 74;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-suby]");
+  if (!b) return;
+  setK("subs.y", +b.dataset.suby); renderSettings(); saveSoon();
+});
 function drawHlPrev() {
   const h = S.headline || {}; const box = $("#hlBox"); if (!box) return;
   const k = 240 / 1920;
@@ -136,6 +146,18 @@ $("#presetDel").onclick = async () => {
 };
 
 // ------------------------------------------------------------------------------------- source
+// короткое видео (Twitch-клип) — сразу «Весь клип»; длинное — обратно «Сама»
+function applyLengthRule() {
+  const d = window.SRC_DUR || 0;
+  if (!d) return;
+  if (d <= 75 && S.cut_mode !== "whole") {
+    setK("cut_mode", "whole"); renderSettings(); saveSoon();
+    toast("Короткое видео — включил «Весь клип»: эффекты лягут на всё видео. Можно переключить в «2. Нарезка»");
+  } else if (d > 180 && S.cut_mode === "whole") {
+    setK("cut_mode", "auto"); renderSettings(); saveSoon();
+    toast("Длинное видео — переключил на «Сама»: программа найдёт лучшие моменты");
+  }
+}
 async function setSource(p) {
   $("#source").value = p;
   $("#trackRow").hidden = true;
@@ -148,6 +170,7 @@ async function setSource(p) {
     const r = await api("probe", {path: p}); const i = r.info;
     $("#srcInfo").innerHTML = `<b>${i.name}</b> · ${fmt(i.duration)} · ${i.width}×${i.height} · ${Math.round(i.fps)} к/с · ${(i.size / 1048576).toFixed(0)} МБ`;
     if (i.duration > 1800 && S.source_type !== "stream") toast("Длинная запись — переключил на «Стрим»"), setK("source_type", "stream"), renderSettings(), saveSoon();
+    window.SRC_DUR = i.duration; applyLengthRule();
     const ts = $("#trackSel");
     ts.innerHTML = i.audio_tracks.map((t, n) => `<option value="${n}">${n + 1}: ${t.title || t.lang || t.codec} (${t.channels || "?"} кан.)</option>`).join("");
     $("#trackRow").hidden = i.audio_tracks.length < 2;
@@ -430,6 +453,7 @@ async function init() {
   fillFonts(); bindSettings();
   const st = await api("state");
   S = st.settings; AN = st.analysis;
+  if (S.subs && (S.subs.y === undefined || S.subs.y === null || S.subs.y === "")) S.subs.y = subY();
   refreshPresets(st.presets); renderSettings(); renderBanners(); renderMoments();
   const t = st.tools;
   // показываем только то, чего не хватает (всё в порядке — чипов нет)

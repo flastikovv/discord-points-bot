@@ -748,7 +748,9 @@ def active_ranges(feats, duration, frac):
 
 def manual_moments(s, duration):
     out = []
-    if s.get("manual_kind", "ranges") == "fixed":
+    if s.get("cut_mode") == "whole":                       # «Весь клип»: всё видео — один клип, эффекты на всю длину
+        out.append({"start": 0.0, "end": round(duration, 2)})
+    elif s.get("manual_kind", "ranges") == "fixed":
         L = max(1.0, float(s.get("fixed_len", 30)))
         a = parse_time(s.get("fixed_from") or 0) if str(s.get("fixed_from") or "").strip() else 0.0
         b = parse_time(s.get("fixed_to")) if str(s.get("fixed_to") or "").strip() else duration
@@ -953,6 +955,10 @@ def build_ass(path, words, a, b, segs, W, H, s):
     align = {"top": 8, "middle": 5, "low": 2, "bottom": 2}.get(pos, 2)
     mv = {"top": 0.16, "middle": 0, "low": 0.24, "bottom": 0.08}.get(pos, 0.24)
     mv = int(H * (float(sub.get("offset", mv * 100)) / 100 if sub.get("offset") not in (None, "") else mv))
+    if sub.get("y") not in (None, ""):                     # «Высота субтитров»: центр текста на y% от верха кадра
+        y = min(97.0, max(3.0, float(sub.get("y"))))
+        align = 2
+        mv = max(0, int(H * (1 - y / 100) - size * 0.6))
     font = sub.get("font", "Impact") or "Impact"
     base = hex_to_ass(sub.get("color", "#FFFFFF"))
     act = hex_to_ass(sub.get("active", "#FFC446"))

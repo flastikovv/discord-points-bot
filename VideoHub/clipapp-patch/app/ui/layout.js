@@ -91,6 +91,48 @@ function drawTo(ctx, W, H, opts = {}) {
       ctx.fillStyle = ED.slot === "cam" ? "#120a05" : "#fff"; ctx.textAlign = "left"; ctx.fillText(label, b.x * k + 14, b.y * k + 22 * k);
     }
   }
+  if (!opts.img) drawSubSample(ctx, W, H, !!opts.highlight);
+}
+// пример субтитров на превью — в окне их можно перетащить по высоте
+function drawSubSample(ctx, W, H, editable) {
+  const sb = S.subs || {};
+  if (!sb.on) return;
+  const y = (typeof subY === "function" ? subY() : 74) / 100 * H;
+  const size = Math.max(8, (+sb.size || 92) * H / 1920);
+  const words = ["ЭТО", "БЫЛО", "НЕВЕРОЯТНО"].slice(0, Math.max(1, Math.min(3, +sb.words || 3)));
+  ctx.save();
+  ctx.font = `${size}px '${sb.font || "Impact"}', Impact, sans-serif`;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  const txt = words.map((w) => (sb.upper === false ? w.toLowerCase() : w));
+  let gap = size * 0.3, widths = txt.map((w) => ctx.measureText(w).width);
+  const total = widths.reduce((a, b) => a + b, 0) + gap * (txt.length - 1);
+  if (total > W * 0.88) {                                 // как в видео: строка не выходит за край
+    const kk = W * 0.88 / total;
+    ctx.font = `${size * kk}px '${sb.font || "Impact"}', Impact, sans-serif`;
+    gap *= kk; widths = widths.map((x) => x * kk);
+  }
+  let x = (W - widths.reduce((a, b) => a + b, 0) - gap * (txt.length - 1)) / 2;
+  txt.forEach((w, i) => {
+    ctx.lineWidth = Math.max(1, (+sb.outline || 7) * H / 1920 * 2);
+    ctx.strokeStyle = "#000"; ctx.strokeText(w, x, y);
+    ctx.fillStyle = i === 1 ? (sb.active || "#FFC446") : (sb.color || "#fff"); ctx.fillText(w, x, y);
+    x += widths[i] + gap;
+  });
+  if (editable) {
+    ctx.strokeStyle = ED.dragSub ? "#ffc400" : "rgba(255,196,0,.55)"; ctx.setLineDash([6, 5]); ctx.lineWidth = 2;
+    ctx.strokeRect(6, y - size * 0.75, W - 12, size * 1.5); ctx.setLineDash([]);
+    ctx.font = `600 ${Math.max(9, 11 * W / CW)}px Segoe UI`; ctx.fillStyle = "#ffc400"; ctx.textAlign = "right";
+    ctx.fillText("↕ субтитры — тяни", W - 12, y - size * 0.75 - 8);
+  }
+  ctx.restore();
+}
+function subHit(e) {
+  const sb = S.subs || {};
+  if (!sb.on) return false;
+  const cv = $("#edCanvas"), b = cv.getBoundingClientRect();
+  const y = (e.clientY - b.top) / b.height * CHt;
+  const size = Math.max(8, (+sb.size || 92) * CHt / 1920);
+  return Math.abs(y - subY() / 100 * CHt) < size * 0.9;
 }
 function redraw() {
   const cv = $("#edCanvas");
@@ -150,7 +192,7 @@ async function openEditor() {
   const src = $("#source").value.trim().replace(/^"|"$/g, "");
   let m;
   try { m = await api("media_src", { path: src }); } catch (e) { toast(e.message, true); return; }
-  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode }));
+  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode, subs: S.subs }));
   ED.srcW = m.width || 16; ED.srcH = m.height || 9;
   ED.open = true;
   $("#layoutModal").hidden = false; $("#edLoading").hidden = false;
@@ -193,6 +235,17 @@ function closeEditor(keep) {
 }
 
 $("#layoutBtn").onclick = openEditor;
+// 10 секунд с текущего места со всеми эффектами: сохраняем кадр, рендерим, показываем в плеере
+$("#edQuick").onclick = async () => {
+  const t = ED.vid ? ED.vid.currentTime : 0;
+  const src = $("#source").value.trim().replace(/^"|"$/g, "");
+  closeEditor(true);
+  try {
+    await api("quick_preview", { path: src, t, secs: 10, settings: S });
+    showProgress(true); poll();
+    toast("Собираю 10 секунд со всеми эффектами…");
+  } catch (e) { toast(e.message, true); }
+};
 $("#layoutX").onclick = () => closeEditor(false);
 $("#layCancel").onclick = () => closeEditor(false);
 $("#layOk").onclick = () => closeEditor(true);
@@ -280,6 +333,11 @@ function slotAt(e) {
   return y >= sl.cam.y && y < sl.cam.y + sl.cam.h ? "cam" : "game";
 }
 $("#edCanvas").addEventListener("pointerdown", (e) => {
+  if (subHit(e)) {                                         // тянем субтитры по высоте
+    ED.dragSub = true;
+    $("#edCanvas").setPointerCapture(e.pointerId);
+    return;
+  }
   ED.slot = slotAt(e); syncSide();
   if (isStream() && ED.slot === "game" && st().game_src === "file") return;
   const b = $("#edCanvas").getBoundingClientRect();
@@ -287,6 +345,12 @@ $("#edCanvas").addEventListener("pointerdown", (e) => {
   $("#edCanvas").setPointerCapture(e.pointerId);
 });
 $("#edCanvas").addEventListener("pointermove", (e) => {
+  if (ED.dragSub) {
+    const b = $("#edCanvas").getBoundingClientRect();
+    S.subs.y = Math.round(Math.min(95, Math.max(5, (e.clientY - b.top) / b.height * 100)));
+    return;
+  }
+  $("#edCanvas").style.cursor = subHit(e) ? "ns-resize" : "";
   const d = ED.drag; if (!d) return;
   const sl = slots()[ED.slot];
   const dx = (e.clientX - d.x0) * d.sc, dy = (e.clientY - d.y0) * d.sc;
@@ -295,7 +359,7 @@ $("#edCanvas").addEventListener("pointermove", (e) => {
   r.y = clamp(r.y - dy / sl.h * r.h, 0, 1 - r.h);
   setRegion(ED.slot, r);
 });
-const up = () => { ED.drag = null; syncSide(); };
+const up = () => { ED.drag = null; ED.dragSub = false; syncSide(); };
 $("#edCanvas").addEventListener("pointerup", up);
 $("#edCanvas").addEventListener("pointercancel", up);
 $("#edCanvas").addEventListener("wheel", (e) => {

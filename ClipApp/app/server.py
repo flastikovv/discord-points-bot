@@ -644,6 +644,32 @@ class H(BaseHTTPRequestHandler):
         start_job("preview", lambda ctx: engine.preview_clip(ctx, an, m, s))
         return {"ok": True}
 
+    def api_quick_preview(self, d):
+        """10 секунд с текущего места — со всеми эффектами (субтитры, текст, баннеры, фон, зум, хук)."""
+        p = d.get("path") or ""
+        an0 = STATE["analysis"]
+        if (not p or engine.is_url(p)) and an0:
+            p = an0["info"]["path"]
+        if not p or not os.path.isfile(p):
+            raise RuntimeError("Сначала выбери видеофайл (ссылку — сначала скачай)")
+        s = merge(d.get("settings"), DEFAULTS)
+        if an0 and os.path.abspath(an0["info"]["path"]).lower() == os.path.abspath(p).lower():
+            an = an0
+        else:
+            info = engine.probe(p)
+            an = {"info": info, "workdir": engine.workdir(p), "source": p,
+                  "track": min(int(s.get("audio_track", 0) or 0), max(0, len(info["audio_tracks"]) - 1))}
+        dur = an["info"]["duration"] or 10
+        # короткое видео или «Весь клип» — показываем целиком; длинную запись — минуту с текущего места
+        whole = s.get("cut_mode") == "whole" or dur <= 180
+        secs = dur if whole else float(d.get("secs", 60) or 60)
+        if whole:
+            d["t"] = 0
+        t = max(0.0, min(float(d.get("t", 0) or 0), max(0.0, dur - secs)))
+        m = {"start": round(t, 2), "end": round(min(dur, t + secs), 2), "id": "quick"}
+        start_job("preview", lambda ctx: engine.preview_clip(ctx, an, m, s))
+        return {"ok": True}
+
     def api_export(self, d):
         an = STATE["analysis"]
         if not an:
