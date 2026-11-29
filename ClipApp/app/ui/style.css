@@ -211,3 +211,65 @@ input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0
 .ed-player input{flex:1}
 .ed-foot{justify-content:flex-end;margin-top:12px;gap:10px}
 @media (max-width:900px){.ed{flex-direction:column}.ed-main{width:100%}}
+
+/* ===== Тема: красно-жёлто-чёрная, плотная ===== */
+:root{
+  --bg:#09090a;--panel:#121214;--panel2:#19191c;--line:#26262b;--text:#f3f1ee;--muted:#9b9891;
+  --acc:#e5322d;--acc2:#ffc400;--red:#ff4b45;--green:#ffc400;--r:10px;
+  --grad:linear-gradient(135deg,#e5322d 0%,#ff8a00 60%,#ffc400 100%);--soft:rgba(229,50,45,.16);
+  font-size:13px;
+}
+header{padding:6px 14px;gap:14px;background:#0d0d0f;border-bottom:1px solid #2b1414}
+.brand{font-size:16px}
+.logo{width:22px;height:22px;border-radius:6px;background:var(--grad);box-shadow:0 3px 12px rgba(229,50,45,.4)}
+.logo:after{left:8px;top:6px;border-left:7px solid #111;border-top:5px solid transparent;border-bottom:5px solid transparent}
+aside{width:400px;min-width:350px;padding:6px 10px 30px}
+section#work{padding:12px 16px 30px;gap:10px}
+details{padding:3px 2px 6px}
+details>summary{padding:6px 0;font-size:14px}
+details>summary::before{color:var(--acc2)}
+.row{margin:4px 0;gap:6px}
+.lbl{min-width:118px;flex:0 0 118px;font-size:12.5px}
+.chk{margin:4px 0;font-size:13px}
+.hint{font-size:12px;margin:2px 0 4px}
+input[type=text],input[type=number],select,textarea{padding:5px 8px;border-radius:6px}
+button{padding:5px 10px;border-radius:8px}
+button.big{padding:9px 18px;font-size:14px}
+button:hover{border-color:#5a2a28;background:#221616}
+button.primary{background:var(--grad);color:#120a05;border:0;font-weight:800;box-shadow:0 5px 16px rgba(229,50,45,.3)}
+button.primary:hover{background:var(--grad);filter:brightness(1.07)}
+.seg{border-radius:8px;background:#0d0d0f}
+.seg button{padding:5px 9px;font-size:12.5px}
+.seg button.on{background:var(--soft);color:#fff;box-shadow:inset 0 -2px 0 var(--acc2)}
+.posgrid button.on{background:var(--soft);color:#fff;border-color:var(--acc)}
+output{color:var(--acc2)}
+.chk input,input[type=range]{accent-color:var(--acc)}
+.chk a{color:var(--acc2)}
+input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(229,50,45,.18)}
+.source.drag,.bnadd.drag{border-color:var(--acc2);background:rgba(255,196,0,.07)}
+.chip{padding:2px 8px;font-size:11.5px}
+.chip.ok{color:#ffd54a;border-color:rgba(255,196,0,.4);background:rgba(255,196,0,.08)}
+.chip.no{color:#ff8a85;border-color:rgba(229,50,45,.45);background:rgba(229,50,45,.08)}
+.exportbar{background:rgba(18,18,20,.94);padding:10px 14px}
+.framecard{background:rgba(229,50,45,.06);padding:8px;gap:10px}
+.ed-step{padding:10px 12px}
+.ed-n{background:var(--grad);color:#120a05}
+.slot.cam.on{border-color:#ffc400;background:rgba(255,196,0,.12)}
+.slot.game.on{border-color:#e5322d;background:rgba(229,50,45,.16)}
+.simpletoggle{margin-left:4px;color:var(--muted);white-space:nowrap}
+body.simple [data-adv]{display:none!important}
+::-webkit-scrollbar-thumb{background:#3a1d1c;border:2px solid var(--bg)}
+/* библиотека фонов */
+.bg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:8px 0 6px;max-height:250px;overflow:auto;padding:2px}
+.bg-tile{position:relative;padding:0;border:2px solid var(--line);border-radius:10px;overflow:hidden;background:#000;display:flex;flex-direction:column;text-align:left}
+.bg-tile.on{border-color:var(--acc2);box-shadow:0 0 0 2px rgba(255,196,0,.25)}
+.bg-img{display:block;width:100%;aspect-ratio:3/4;background:#111 center/cover no-repeat}
+.bg-name{font-size:11px;padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--panel2)}
+.bg-x{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:6px;background:rgba(0,0,0,.7);color:#fff;font-size:11px;display:none;place-items:center}
+.bg-tile:hover .bg-x{display:grid}
+/* карточки моментов: вертикальное превью как будет в клипе */
+.mom .th canvas.vthumb{position:absolute;inset:0;width:100%;height:100%;background:#000}
+.moments:has(.mom.vert){grid-template-columns:repeat(auto-fill,minmax(178px,1fr))}
+.mom.vert .th{aspect-ratio:9/16}
+.mom.vert .times input{width:64px}
+.mom.vert .times button{padding:3px 5px}

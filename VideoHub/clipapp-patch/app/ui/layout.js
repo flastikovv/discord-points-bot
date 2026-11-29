@@ -48,26 +48,30 @@ function fitAll() {
 function drawTo(ctx, W, H, opts = {}) {
   const k = W / CW;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  const v = ED.vid, ready = v && v.readyState >= 2;
+  // источник: живое видео в окне или картинка (opts.img — кадр момента для карточки)
+  const v = opts.img || ED.vid;
+  const ready = opts.img ? opts.img.naturalWidth > 0 : (v && v.readyState >= 2);
+  const sW = opts.img ? opts.img.naturalWidth : ED.srcW, sH = opts.img ? opts.img.naturalHeight : ED.srcH;
   const sl = slots();
   for (const [name, b] of Object.entries(sl)) {
     const bx = b.x * k, by = b.y * k, bw = b.w * k, bh = b.h * k;
     ctx.save(); ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.clip();
     if (name === "game" && st().game_src === "file") {
-      const f = ED.fill;
-      if (f && f.readyState >= 2) {
-        const kk = Math.max(bw / f.videoWidth, bh / f.videoHeight);
-        ctx.drawImage(f, bx + (bw - f.videoWidth * kk) / 2, by + (bh - f.videoHeight * kk) / 2, f.videoWidth * kk, f.videoHeight * kk);
+      const f = opts.img ? ED.fillImg : ED.fill;
+      const fw = f && (f.videoWidth || f.naturalWidth), fh = f && (f.videoHeight || f.naturalHeight);
+      if (f && fw && (opts.img || f.readyState >= 2)) {
+        const kk = Math.max(bw / fw, bh / fh);
+        ctx.drawImage(f, bx + (bw - fw * kk) / 2, by + (bh - fh * kk) / 2, fw * kk, fh * kk);
       } else {
-        ctx.fillStyle = "#231c33"; ctx.fillRect(bx, by, bw, bh);
+        ctx.fillStyle = "#1a1212"; ctx.fillRect(bx, by, bw, bh);
         ctx.fillStyle = "#9d95b5"; ctx.font = `${14 * k}px Segoe UI`; ctx.textAlign = "center";
-        ctx.fillText("Выбери своё видео слева", bx + bw / 2, by + bh / 2);
+        ctx.fillText(st().game_file ? "Загружаю своё видео…" : "Выбери своё видео слева", bx + bw / 2, by + bh / 2);
       }
     } else if (ready) {
       const r = regionOf(name);
-      ctx.drawImage(v, r.x * ED.srcW, r.y * ED.srcH, r.w * ED.srcW, r.h * ED.srcH, bx, by, bw, bh);
+      ctx.drawImage(v, r.x * sW, r.y * sH, r.w * sW, r.h * sH, bx, by, bw, bh);
     } else {
-      ctx.fillStyle = name === "cam" ? "rgba(61,220,151,.25)" : "rgba(155,107,255,.25)"; ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = name === "cam" ? "rgba(255,196,0,.22)" : "rgba(229,50,45,.22)"; ctx.fillRect(bx, by, bw, bh);
     }
     ctx.restore();
   }
@@ -76,15 +80,15 @@ function drawTo(ctx, W, H, opts = {}) {
     if (s.divider !== false && +s.div_w > 0) {
       const dw = Math.max(1, (+s.div_w) * W / 1080);
       const y = (s.cam_pos !== "bottom" ? sl.cam.h : sl.game.h) * k;
-      ctx.fillStyle = s.div_color || "#9b6bff"; ctx.fillRect(0, y - dw / 2, W, dw);
+      ctx.fillStyle = s.div_color || "#ffc400"; ctx.fillRect(0, y - dw / 2, W, dw);
     }
     if (opts.highlight) {
       const b = sl[ED.slot];
-      ctx.strokeStyle = ED.slot === "cam" ? "#3ddc97" : "#9b6bff"; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = ED.slot === "cam" ? "#ffc400" : "#e5322d"; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
       ctx.strokeRect(b.x * k + 2, b.y * k + 2, b.w * k - 4, b.h * k - 4); ctx.setLineDash([]);
       ctx.font = `600 ${12 * k}px Segoe UI`; const label = ED.slot === "cam" ? "ВЕБКА" : "НИЗ";
-      ctx.fillStyle = ED.slot === "cam" ? "#3ddc97" : "#9b6bff"; ctx.fillRect(b.x * k + 8, b.y * k + 8, ctx.measureText(label).width + 12, 20 * k);
-      ctx.fillStyle = ED.slot === "cam" ? "#0b0b0b" : "#fff"; ctx.textAlign = "left"; ctx.fillText(label, b.x * k + 14, b.y * k + 22 * k);
+      ctx.fillStyle = ED.slot === "cam" ? "#ffc400" : "#e5322d"; ctx.fillRect(b.x * k + 8, b.y * k + 8, ctx.measureText(label).width + 12, 20 * k);
+      ctx.fillStyle = ED.slot === "cam" ? "#120a05" : "#fff"; ctx.textAlign = "left"; ctx.fillText(label, b.x * k + 14, b.y * k + 22 * k);
     }
   }
 }
@@ -125,10 +129,10 @@ function syncSide() {
   $$("#edCamPos button").forEach((b) => b.classList.toggle("on", (s.cam_pos || "top") === b.dataset.v));
   $("#edCamH").value = s.cam_h || 35; $("#edCamHO").textContent = (s.cam_h || 35) + "%";
   $("#edFileRow").hidden = s.game_src !== "file";
-  $("#edFileName").textContent = s.game_file ? s.game_file.split(/[\\/]/).pop() : "файл не выбран";
+  renderBgGrid();
   const fileSlot = stream && ED.slot === "game" && s.game_src === "file";
   $("#edMoveHint").textContent = fileSlot
-    ? "Своё видео растягивается на весь низ само — двигать его не нужно."
+    ? "Фон растягивается на весь низ сам — двигать его не нужно."
     : "Тяни картинку мышкой прямо в превью. Колёсико мыши — ближе / дальше.";
   const r = regionOf(ED.slot), z = maxW(ED.slot) / r.w;
   $("#edZoom").value = z; $("#edZoomO").textContent = z.toFixed(1) + "×";
@@ -152,6 +156,7 @@ async function openEditor() {
   $("#layoutModal").hidden = false; $("#edLoading").hidden = false;
   if (!isStream()) ED.slot = "frame";
   fitAll(); syncSide();
+  if (isStream()) loadBgList();
   const v = document.createElement("video");
   v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = media(m.path);
   v.addEventListener("loadeddata", () => {
@@ -171,7 +176,8 @@ async function loadFill() {
   if (s.game_src !== "file" || !s.game_file) return;
   await api("allow", { path: s.game_file }).catch(() => {});
   const f = document.createElement("video");
-  f.muted = true; f.loop = true; f.playsInline = true; f.src = media(s.game_file);
+  f.muted = true; f.loop = true; f.playsInline = true; f.preload = "auto"; f.src = media(s.game_file);
+  f.addEventListener("loadedmetadata", () => { try { f.currentTime = 0.05; } catch (_) { /* */ } });
   f.addEventListener("loadeddata", () => { if (ED.vid && !ED.vid.paused) f.play().catch(() => {}); redraw(); });
   ED.fill = f;
 }
@@ -206,14 +212,51 @@ $("#edTime").addEventListener("input", () => {
 $$("#layoutModal .slot").forEach((b) => b.onclick = () => { ED.slot = b.dataset.slot; syncSide(); });
 $$("#edGameSrc button").forEach((b) => b.onclick = async () => {
   st().game_src = b.dataset.v;
-  if (b.dataset.v === "file" && !st().game_file) await pickFill();
+  if (b.dataset.v === "file" && !st().game_file) { await loadBgList(); if (!st().game_file) await pickFill(); }
   syncSide(); loadFill();
 });
-async function pickFill() {
-  const p = await pick("video", st().game_file || "");
-  if (p) { st().game_file = p; ED.slot = "game"; }
+// ---- библиотека фонов
+ED.bgs = [];
+async function loadBgList() {
+  try { const r = await api("bg_list", {}); ED.bgs = r.items || []; } catch (e) { ED.bgs = []; }
+  const s = st();
+  if (s.game_src === "file" && !s.game_file && ED.bgs[0]) { s.game_file = ED.bgs[0].path; loadFill(); }
+  renderBgGrid();
 }
-$("#edFilePick").onclick = async () => { await pickFill(); syncSide(); loadFill(); };
+const escH = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+function renderBgGrid() {
+  const g = $("#edBgGrid"); if (!g) return;
+  const cur = (st().game_file || "").toLowerCase();
+  if (!ED.bgs.length) { g.innerHTML = `<div class="hint" style="grid-column:1/-1">Фонов пока нет — нажми «+ Добавить фон» и выбери видео с геймплеем.</div>`; return; }
+  g.innerHTML = ED.bgs.map((b, i) => `<button class="bg-tile${b.path.toLowerCase() === cur ? " on" : ""}" data-i="${i}" title="${escH(b.name)}">
+      <span class="bg-img" style="background-image:url('${b.thumb ? media(b.thumb) : ""}')"></span><span class="bg-name">${escH(b.name)}</span>
+      <span class="bg-x" data-x="${i}" title="Убрать из библиотеки">✕</span></button>`).join("");
+  $$(".bg-tile", g).forEach((t) => t.onclick = async (e) => {
+    const b = ED.bgs[+t.dataset.i];
+    if (e.target.dataset.x !== undefined) {
+      if (!confirm(`Убрать фон «${b.name}» из папки фонов?`)) return;
+      const r = await api("bg_del", { path: b.path }).catch((er) => { toast(er.message, true); return null; });
+      if (r) {
+        ED.bgs = r.items;
+        if ((st().game_file || "").toLowerCase() === b.path.toLowerCase()) st().game_file = "";
+        renderBgGrid(); loadFill();
+      }
+      return;
+    }
+    st().game_src = "file"; st().game_file = b.path; ED.slot = "game"; syncSide(); loadFill();
+  });
+}
+async function pickFill() {
+  const p = await pick("video", "");
+  if (!p) return;
+  toast("Добавляю фон в библиотеку…");
+  try {
+    const r = await api("bg_add", { path: p });
+    ED.bgs = r.items; st().game_file = r.path; st().game_src = "file"; ED.slot = "game";
+  } catch (e) { toast(e.message, true); }
+}
+$("#edBgAdd").onclick = async () => { await pickFill(); syncSide(); loadFill(); };
+$("#edBgFolder").onclick = () => api("bg_folder", {}).catch((e) => toast(e.message, true));
 $$("#edCamPos button").forEach((b) => b.onclick = () => { st().cam_pos = b.dataset.v; fitAll(); syncSide(); });
 $("#edCamH").addEventListener("input", () => { st().cam_h = +$("#edCamH").value; fitAll(); syncSide(); });
 $("#edZoom").addEventListener("input", () => setZoom(+$("#edZoom").value));
@@ -269,6 +312,46 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-k^='stream.'],[data-k='format'],[data-k='crop_mode']")) setTimeout(drawLayoutMini, 0);
 });
 $("#source").addEventListener("change", () => { ED.srcW = 16; ED.srcH = 9; });
+
+// --------------------------------------------------------------- карточки моментов: вертикальное превью «как будет в клипе»
+const imgCache = {};
+function loadImg(src) {
+  if (!src) return Promise.resolve(null);
+  if (imgCache[src]) return imgCache[src];
+  imgCache[src] = new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = media(src); });
+  return imgCache[src];
+}
+async function ensureFillImg() {
+  const s = st();
+  if (!isStream() || s.game_src !== "file" || !s.game_file) { ED.fillImg = null; return; }
+  if (!ED.bgs || !ED.bgs.length) { try { ED.bgs = (await api("bg_list", {})).items || []; } catch (_) { ED.bgs = []; } }
+  const b = ED.bgs.find((x) => x.path.toLowerCase() === s.game_file.toLowerCase());
+  ED.fillImg = b ? await loadImg(b.thumb) : null;
+}
+async function decorateMoments() {
+  if (!AN || !AN.moments || !["crop", "stream"].includes(S.format)) {
+    $$(".mom").forEach((el) => el.classList.remove("vert"));
+    return;
+  }
+  await ensureFillImg();
+  const cards = $$("#moments .mom");
+  for (let i = 0; i < cards.length; i++) {
+    const m = AN.moments[i], th = $(".th", cards[i]);
+    if (!m || !th) continue;
+    const im = await loadImg(m.thumb);
+    if (!im) continue;
+    cards[i].classList.add("vert");
+    let cv = $("canvas.vthumb", th);
+    if (!cv) { cv = document.createElement("canvas"); cv.className = "vthumb"; cv.width = 270; cv.height = 480; th.prepend(cv); }
+    drawTo(cv.getContext("2d"), cv.width, cv.height, { img: im });
+  }
+}
+// перерисовываем карточки после каждого обновления списка и при смене кадра
+const _renderMoments = renderMoments;
+renderMoments = function () { _renderMoments(); decorateMoments(); };
+const _closeEditor = closeEditor;
+closeEditor = function (keep) { _closeEditor(keep); decorateMoments(); };
+document.addEventListener("click", (e) => { if (e.target.closest("[data-k='format'],[data-k^='stream.'],[data-k='crop_mode']")) setTimeout(decorateMoments, 0); });
 document.addEventListener("keydown", (e) => {
   if (!ED.open) return;
   if (e.key === "Escape") closeEditor(false);

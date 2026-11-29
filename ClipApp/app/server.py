@@ -34,7 +34,7 @@ DEFAULTS = {
     "stream": {"cam": {"x": 0.0, "y": 0.0, "w": 0.28, "h": 0.32}, "game": {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0},
                "cam_pos": "top", "cam_h": 35, "cam_focus": 50, "game_focus": 50, "game_fit": "fill",
                "game_src": "stream", "game_file": "",
-               "divider": True, "div_color": "#9b6bff", "div_w": 6},
+               "divider": True, "div_color": "#ffc400", "div_w": 6},
     "frame": {"x": 0.342, "y": 0.0, "w": 0.316, "h": 1.0},
     "out_dir": "", "dl_quality": 1080, "live_minutes": 0, "live_from_start": False, "dl_section": "",
 }
@@ -474,6 +474,55 @@ class H(BaseHTTPRequestHandler):
 
     def api_allow(self, d):
         allow_media(d.get("path"))
+        return {"ok": True}
+
+    # ---- библиотека фонов (видео для нижней части): папка backgrounds рядом с программой
+    def _bg_dir(self):
+        p = os.path.join(engine.APP, "backgrounds")
+        os.makedirs(p, exist_ok=True)
+        return p
+
+    def api_bg_list(self, d):
+        folder = self._bg_dir()
+        tdir = os.path.join(engine.WORK, "bgthumbs")
+        os.makedirs(tdir, exist_ok=True)
+        out = []
+        for name in sorted(os.listdir(folder), key=str.lower):
+            p = os.path.join(folder, name)
+            if not os.path.isfile(p) or os.path.splitext(name)[1].lower() not in (".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi"):
+                continue
+            allow_media(p)
+            th = os.path.join(tdir, re.sub(r"[^\w.-]+", "_", name) + f"_{int(os.path.getmtime(p))}.jpg")
+            if not os.path.isfile(th):
+                engine.thumbnail(p, 1.5, th, 240)
+            out.append({"path": p, "name": os.path.splitext(name)[0], "thumb": th if os.path.isfile(th) else None})
+        return {"items": out, "folder": folder}
+
+    def api_bg_add(self, d):
+        src = d.get("path") or ""
+        if not os.path.isfile(src):
+            raise RuntimeError("Файл не найден")
+        folder = self._bg_dir()
+        dst = os.path.join(folder, os.path.basename(src))
+        if os.path.abspath(src).lower() != os.path.abspath(dst).lower():
+            base, ext = os.path.splitext(dst)
+            n = 2
+            while os.path.exists(dst):
+                dst = f"{base} ({n}){ext}"
+                n += 1
+            import shutil
+            shutil.copy2(src, dst)
+        allow_media(dst)
+        return {"path": dst, **self.api_bg_list({})}
+
+    def api_bg_del(self, d):
+        p = d.get("path") or ""
+        if os.path.isfile(p) and os.path.abspath(os.path.dirname(p)).lower() == os.path.abspath(self._bg_dir()).lower():
+            os.remove(p)
+        return self.api_bg_list({})
+
+    def api_bg_folder(self, d):
+        os.startfile(self._bg_dir())
         return {"ok": True}
 
     def api_analyze(self, d):

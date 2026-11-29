@@ -16,6 +16,7 @@
     <button class="ghost" id="presetSave" title="Сохранить текущие настройки как пресет">Сохранить как…</button>
     <button class="ghost" id="presetDel" title="Удалить выбранный пресет">Удалить</button>
   </div>
+  <label class="chk inline simpletoggle" title="Прячет редкие настройки"><input type="checkbox" id="simpleMode" checked> Простой режим</label>
   <div class="chips" id="chips"></div>
 </header>
 
@@ -84,7 +85,7 @@
       <div class="seg" data-k="stream.cam_pos"><button data-v="top">Сверху</button><button data-v="bottom">Снизу</button></div></div>
     <div class="row"><span class="lbl">Размер вебки</span><input type="range" min="15" max="60" data-k="stream.cam_h"><output data-o="stream.cam_h" data-suf="%"></output></div>
     <div class="row"><span class="lbl">Внизу</span>
-      <div class="seg" data-k="stream.game_src"><button data-v="stream">Игра со стрима</button><button data-v="file">Своё видео</button></div></div>
+      <div class="seg" data-k="stream.game_src"><button data-v="stream">Игра со стрима</button><button data-v="file">Фон</button></div></div>
     <label class="chk"><input type="checkbox" data-k="stream.divider"> Полоса между вебкой и низом</label>
     <div class="row" data-show="stream.divider"><span class="lbl">Толщина и цвет</span><input type="range" min="2" max="24" data-k="stream.div_w"><output data-o="stream.div_w" data-suf=" px"></output><input type="color" data-k="stream.div_color"></div>
   </div>
@@ -153,7 +154,7 @@
   <div class="row col"><span class="lbl">Шаблон описания ({title} {text} {tags} {n})</span><textarea rows="3" data-k="meta.desc_tpl"></textarea></div>
 </details>
 
-<details open><summary>7. Баннеры (зелёный фон)</summary>
+<details><summary>7. Баннеры (зелёный фон)</summary>
   <div class="hint">Кинь сюда видео или картинку на зелёном фоне (кнопка «Подписаться» и т.п.) — зелёный уберётся автоматически.</div>
   <div id="banners"></div>
   <div class="bnadd" id="bnDrop"><button id="bnAdd">+ Добавить баннер</button><span>или перетащи файл сюда</span></div>
@@ -232,9 +233,12 @@
         </div>
         <div class="ed-step" data-for="stream">
           <div class="ed-label"><span class="ed-n">3</span>Что показывать внизу</div>
-          <div class="seg" id="edGameSrc"><button data-v="stream">Игра со стрима</button><button data-v="file">Своё видео</button></div>
-          <div class="row" id="edFileRow"><button id="edFilePick">Выбрать видео…</button><span id="edFileName" class="hint" style="margin:0"></span></div>
-          <div class="hint">«Своё видео» — например паркур, Minecraft или Subway Surfers: идёт без звука, по кругу.</div>
+          <div class="seg" id="edGameSrc"><button data-v="stream">Игра со стрима</button><button data-v="file">Фон из библиотеки</button></div>
+          <div id="edFileRow">
+            <div class="bg-grid" id="edBgGrid"></div>
+            <div class="row"><button id="edBgAdd">+ Добавить фон</button><button id="edBgFolder" class="ghost">Открыть папку фонов</button></div>
+            <div class="hint">Свои видео с геймплеем (паркур, Minecraft, Subway Surfers…). Идут без звука, по кругу. Можно просто класть файлы в папку фонов.</div>
+          </div>
         </div>
         <div class="ed-step" data-for="stream">
           <div class="ed-label"><span class="ed-n">4</span>Вебка</div>
@@ -254,5 +258,6 @@
 <div class="toast" id="toast" hidden></div>
 <script src="/ui/app.js"></script>
 <script src="/ui/layout.js"></script>
+<script src="/ui/simple.js"></script>
 </body>
 </html>

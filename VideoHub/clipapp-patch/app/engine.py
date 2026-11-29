@@ -203,7 +203,7 @@ def download(ctx, url, opts):
     py = sys.executable.replace("pythonw.exe", "python.exe")
     q = int(opts.get("dl_quality", 1080) or 1080)
     cmd = [py, "-m", "yt_dlp", "--newline", "--no-playlist", "--no-part", "--restrict-filenames",
-           "--no-continue", "--retries", "10", "--fragment-retries", "10", "--http-chunk-size", "10M",
+           "--no-continue", "--retries", "10", "--fragment-retries", "10",
            "-f", f"bv*[height<={q}]+ba/b[height<={q}]/bv*+ba/b", "--merge-output-format", "mp4",
            "--ffmpeg-location", os.path.dirname(TOOLS["ffmpeg"]),
            "-o", os.path.join(out_dir, "%(title).80B [%(id)s].%(ext)s"),
@@ -261,11 +261,25 @@ def download(ctx, url, opts):
         retry = [x for x in cmd]
         i = retry.index("-f")
         retry[i + 1] = f"b[height<={q}]/b/bv*+ba"
-        if "--http-chunk-size" in retry:
-            j = retry.index("--http-chunk-size")
-            del retry[j:j + 2]
         result["path"] = None
-        ctx.run(retry, on_line=on_line)
+        try:
+            ctx.run(retry, on_line=on_line)
+        except Cancelled:
+            raise
+        except Exception:
+            # третий способ: качает ffmpeg целиком, без запросов кусками (Range), на которые сервер отвечает 416
+            ctx.log("Пробую скачать через ffmpeg…")
+            for f in glob.glob(os.path.join(out_dir, "*")):
+                try:
+                    if os.path.getmtime(f) >= started - 5:
+                        os.remove(f)
+                except OSError:
+                    pass
+            third = [x for x in cmd]
+            third[third.index("-f") + 1] = f"b[height<={q}]/bv*[height<={q}]+ba/b"
+            third[-1:-1] = ["--downloader", "ffmpeg", "--hls-use-mpegts"]
+            result["path"] = None
+            ctx.run(third, on_line=on_line)
     p = result["path"]
     if not p or not os.path.isfile(p):
         files = sorted(glob.glob(os.path.join(out_dir, "*")), key=os.path.getmtime)
