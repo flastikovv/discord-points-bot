@@ -190,9 +190,11 @@
     <div class="vidbar">
       <div class="vb-left"><label class="chk inline"><input type="checkbox" id="vidAll" checked> все</label><span class="hint" id="vidSel" style="margin:0"></span></div>
       <select id="expQuality" title="Качество экспорта">
-        <option value="normal">1080p · стандарт</option>
-        <option value="best">1080p · максимум</option>
-        <option value="fast">720p · быстро</option>
+        <option value="1080:best">1080p · максимум</option>
+        <option value="1080:normal">1080p · стандарт</option>
+        <option value="720:normal">720p · стандарт</option>
+        <option value="720:fast">720p · быстро</option>
+        <option value="480:fast">480p · самый лёгкий</option>
       </select>
       <div class="outdir"><input type="text" id="outDir" data-k="out_dir" placeholder="Папка для готовых клипов"><button class="ghost" id="pickOut" title="Выбрать папку">📁</button></div>
       <button class="primary" id="exportBtn">⬇ Экспорт</button>

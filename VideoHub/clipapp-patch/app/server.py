@@ -676,7 +676,10 @@ class H(BaseHTTPRequestHandler):
         cur = load_settings()
         cur["out_dir"] = out
         save_settings(cur)
-        q = {"fast": ("fast", 720), "normal": ("normal", 1080), "best": ("best", 1080)}.get(d.get("quality"), ("normal", 1080))
+        # качество: "1080:best" | "1080:normal" | "720:normal" | "720:fast" | "480:fast" (максимум — 1080p)
+        res_s, _, enc = str(d.get("quality") or "1080:normal").partition(":")
+        res = int(res_s) if res_s in ("480", "720", "1080") else 1080
+        q = (enc if enc in ("fast", "normal", "best") else "normal", res)
         groups = {}
         for c in reversed(items):                                  # по исходнику, в порядке создания
             groups.setdefault(c["an"].get("workdir") or c["an"]["info"]["path"], []).append(c)

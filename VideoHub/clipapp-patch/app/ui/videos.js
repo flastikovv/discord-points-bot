@@ -90,7 +90,11 @@ async function doExport() {
 $("#exportBtn").onclick = doExport;
 
 (() => {
-  try { const q = localStorage.getItem("clipapp_quality"); if (q) $("#expQuality").value = q; } catch (_) { /* */ }
+  try {
+    const q = localStorage.getItem("clipapp_quality");
+    if (q && [...$("#expQuality").options].some((o) => o.value === q)) $("#expQuality").value = q;
+    else $("#expQuality").value = "1080:normal";
+  } catch (_) { /* */ }
   let t = "mom";
   try { t = localStorage.getItem("clipapp_tab") || "mom"; } catch (_) { /* */ }
   loadClips().then(() => switchTab(t === "vid" && CLIPS.length ? "vid" : "mom"));

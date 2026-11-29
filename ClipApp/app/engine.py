@@ -53,6 +53,23 @@ def find_tools():
 
 
 TOOLS = find_tools()
+_FC_FLAG = None
+
+
+def fc_flag():
+    """ffmpeg 7+: «-/filter_complex файл»; старые версии: «-filter_complex_script файл»."""
+    global _FC_FLAG
+    if _FC_FLAG is None:
+        _FC_FLAG = "-/filter_complex"
+        try:
+            r = subprocess.run([TOOLS["ffmpeg"], "-hide_banner", "-version"], capture_output=True, text=True,
+                               creationflags=NOWIN, timeout=20)
+            m = re.search(r"ffmpeg version n?(\d+)", r.stdout or "")
+            if m and int(m.group(1)) < 7:
+                _FC_FLAG = "-filter_complex_script"
+        except Exception:
+            pass
+    return _FC_FLAG
 _NVENC = None
 
 
@@ -1444,7 +1461,7 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         venc = ["-c:v", "libx264", "-preset", {"fast": "veryfast", "best": "slow"}.get(q, "medium"), "-crf",
                 {"fast": "23", "best": "18"}.get(q, "20")]
     cmd = [TOOLS["ffmpeg"], "-y", "-v", "error", "-nostats", "-progress", "pipe:1"] + inputs + \
-          ["-/filter_complex", "fc.txt", "-map", "[vout]"] + (["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"] if has_a else ["-an"]) + \
+          [fc_flag(), "fc.txt", "-map", "[vout]"] + (["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"] if has_a else ["-an"]) + \
           venc + ["-pix_fmt", "yuv420p", "-r", f"{fps:.3f}", "-t", f"{D:.3f}", "-movflags", "+faststart", out_path + ".part.mp4"]
 
     def on_line(ln):
