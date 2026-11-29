@@ -40,6 +40,26 @@ DEFAULTS = {
 }
 
 STATE = {"job": None, "analysis": None, "last_beat": time.time(), "port": None}
+
+# ---- готовые клипы (вкладка «Видео»): data/clips.json
+CLIPS_F = os.path.join(DATA, "clips.json")
+
+
+def load_clips():
+    try:
+        items = json.load(open(CLIPS_F, encoding="utf-8"))
+        return [c for c in items if os.path.isfile(c.get("file", ""))]
+    except Exception:
+        return []
+
+
+def save_clips():
+    tmp = CLIPS_F + ".tmp"
+    json.dump(STATE["clips"], open(tmp, "w", encoding="utf-8"), ensure_ascii=False)
+    os.replace(tmp, CLIPS_F)
+
+
+STATE["clips"] = load_clips()
 LOCK = threading.Lock()
 
 
@@ -595,6 +615,88 @@ class H(BaseHTTPRequestHandler):
         save_settings(s)
         moments = d.get("moments") or an["moments"]
         start_job("export", lambda ctx: engine.export(ctx, an, moments, s, out))
+        return {"ok": True}
+
+    def api_make_clips(self, d):
+        an = STATE["analysis"]
+        if not an:
+            raise RuntimeError("Сначала найди моменты")
+        s = merge(d.get("settings"), DEFAULTS)
+        save_settings(s)
+        moments = d.get("moments") or an["moments"]
+        an_snap = {k: an[k] for k in ("info", "workdir", "source", "track") if k in an}
+
+        def fn(ctx):
+            r = engine.make_clips(ctx, an, moments, s)
+            snap = json.loads(json.dumps(s))
+            for c in r["clips"]:
+                c.update({"id": f"{int(time.time() * 1000)}_{len(STATE['clips'])}", "created": time.time(),
+                          "settings": snap, "an": an_snap, "checked": True})
+                STATE["clips"].insert(0, c)
+            save_clips()
+            return {"count": len(r["clips"])}
+        start_job("clips", fn)
+        return {"ok": True}
+
+    def api_clips(self, d):
+        return {"clips": [{k: v for k, v in c.items() if k not in ("settings", "an")} for c in STATE["clips"]]}
+
+    def api_clip_update(self, d):
+        for c in STATE["clips"]:
+            if c["id"] == d.get("id"):
+                for k in ("title", "checked"):
+                    if k in d:
+                        c[k] = d[k]
+        save_clips()
+        return {"ok": True}
+
+    def api_clip_del(self, d):
+        keep = []
+        for c in STATE["clips"]:
+            if c["id"] in (d.get("ids") or [d.get("id")]):
+                try:
+                    os.remove(c["file"])
+                except OSError:
+                    pass
+            else:
+                keep.append(c)
+        STATE["clips"] = keep
+        save_clips()
+        return self.api_clips({})
+
+    def api_export_clips(self, d):
+        ids = d.get("ids") or []
+        items = [c for c in STATE["clips"] if c["id"] in ids]
+        if not items:
+            raise RuntimeError("Отметь клипы, которые нужно экспортировать")
+        out = (d.get("out_dir") or "").strip()
+        if not out:
+            raise RuntimeError("Выбери папку для готовых клипов")
+        os.makedirs(out, exist_ok=True)
+        cur = load_settings()
+        cur["out_dir"] = out
+        save_settings(cur)
+        # качество: "1080:best" | "1080:normal" | "720:normal" | "720:fast" | "480:fast" (максимум — 1080p)
+        res_s, _, enc = str(d.get("quality") or "1080:normal").partition(":")
+        res = int(res_s) if res_s in ("480", "720", "1080") else 1080
+        q = (enc if enc in ("fast", "normal", "best") else "normal", res)
+        groups = {}
+        for c in reversed(items):                                  # по исходнику, в порядке создания
+            groups.setdefault(c["an"].get("workdir") or c["an"]["info"]["path"], []).append(c)
+
+        def fn(ctx):
+            folders = []
+            for _, cl in groups.items():
+                an = dict(cl[0]["an"])
+                if not os.path.isfile(an["info"]["path"]):
+                    raise RuntimeError("Исходное видео для этих клипов не найдено: " + an["info"]["path"])
+                s = merge(cl[0].get("settings"), DEFAULTS)
+                s["quality"], s["out_res"] = q
+                moments = [dict(c["moment"], title=c.get("title"), checked=True) for c in cl]
+                r = engine.export(ctx, an, moments, s, out)
+                folders.append(r["folder"])
+            return {"folder": folders[-1], "count": len(items)}
+        start_job("export", fn)
         return {"ok": True}
 
     def api_cancel(self, d):

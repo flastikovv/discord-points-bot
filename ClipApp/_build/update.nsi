@@ -47,5 +47,6 @@ Section "Update"
   File "..\app\ui\app.js"
   File "..\app\ui\layout.js"
   File "..\app\ui\simple.js"
+  File "..\app\ui\videos.js"
   File "..\app\ui\style.css"
 SectionEnd

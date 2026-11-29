@@ -193,7 +193,7 @@ document.addEventListener("drop", e => e.preventDefault());
 // ------------------------------------------------------------------------------------- jobs
 function showProgress(on) {
   $("#progress").hidden = !on; $("#stopBtn").hidden = !on;
-  $("#startBtn").disabled = on; $("#exportBtn").disabled = on;
+  $("#startBtn").disabled = on; $("#exportBtn").disabled = on; $("#makeBtn").disabled = on;
 }
 const STAGES = {download: "Скачиваю по ссылке", probe: "Читаю файл", audio: "Достаю звук", features: "Слушаю громкость и смех",
   speech: "Распознаю речь", score: "Ищу лучшие моменты", llm: "Спрашиваю ИИ", thumbs: "Делаю превью",
@@ -216,9 +216,12 @@ async function finished(j) {
   if (j.kind === "analyze") {
     const st = await api("state"); AN = st.analysis; renderMoments();
     toast("Найдено моментов: " + AN.moments.length);
-    if ($("#autoExport").checked) doExport();
+    if ($("#autoExport").checked) doMake();
   } else if (j.kind === "preview") {
     $("#pv").src = media(j.result.file); $("#modal").hidden = false;
+  } else if (j.kind === "clips") {
+    await loadClips(); switchTab("vid");
+    toast(`Готово клипов: ${j.result.count}. Посмотри их и жми «Экспорт»`);
   } else if (j.kind === "export") {
     lastExport = j.result.folder; $("#openOut").hidden = false;
     toast(`Готово! ${j.result.count} клип(ов) в папке ${j.result.folder}`);
@@ -239,7 +242,8 @@ function renderMoments() {
   if (!has) return;
   const sel = AN.moments.filter(m => m.checked).length;
   $("#momCount").textContent = `(${AN.moments.length}, выбрано ${sel})`;
-  $("#exportBtn").textContent = `⬇ Экспорт выбранных (${sel})`;
+  $("#makeBtn").textContent = `🎬 Сделать клипы (${sel})`;
+  if ($("#tabMomN")) $("#tabMomN").textContent = AN.moments.length;
   AN.moments.forEach((m, i) => {
     const el = document.createElement("div"); el.className = "mom" + (m.checked ? "" : " off");
     const parts = Object.entries(m.parts || {}).map(([k, v]) => `<span>${k} ${Math.round(v * 100)}</span>`).join("");
@@ -302,12 +306,12 @@ $("#pickOut").onclick = async () => {
     if (p) { S.out_dir = p; renderSettings(); saveSoon(); toast("Клипы будут сохраняться в " + p); }
   } catch (e) { toast(e.message, true); }
 };
-async function doExport() {
-  S.out_dir = ($("#outDir").value || "").trim().replace(/^"|"$/g, "");
-  if (!S.out_dir) { await $("#pickOut").onclick(); if (!S.out_dir) return; }
-  try { await api("export", {moments: AN.moments, settings: S}); showProgress(true); poll(); } catch (e) { toast(e.message, true); }
+// собрать отмеченные моменты в готовые клипы (вкладка «Видео»)
+async function doMake() {
+  if (!AN || !AN.moments || !AN.moments.some(m => m.checked)) return toast("Отметь хотя бы один момент", true);
+  try { await api("make_clips", {moments: AN.moments, settings: S}); showProgress(true); poll(); } catch (e) { toast(e.message, true); }
 }
-$("#exportBtn").onclick = doExport;
+$("#makeBtn").onclick = doMake;
 $("#openOut").onclick = () => lastExport && api("open", {path: lastExport});
 
 // -------------------------------------------------------------------------------------- banners
@@ -413,7 +417,9 @@ async function init() {
   S = st.settings; AN = st.analysis;
   refreshPresets(st.presets); renderSettings(); renderBanners(); renderMoments();
   const t = st.tools;
-  $("#chips").innerHTML = [["ffmpeg", t.ffmpeg], ["речь (whisper)", t.whisper], ["видеокарта", t.nvenc], ["ИИ", t.llm]]
+  // показываем только то, чего не хватает (всё в порядке — чипов нет)
+  $("#chips").innerHTML = [["ffmpeg", t.ffmpeg], ["речь (whisper)", t.whisper], ["ИИ", t.llm]]
+    .filter(([, ok]) => !ok)
     .map(([n, ok]) => `<span class="chip ${ok ? "ok" : "no"}" title="${ok ? "есть" : "не найдено"}">${n} ${ok ? "✓" : "—"}</span>`).join("");
   if (!t.llm) { $("#llmChk").classList.add("disabled"); $("[data-k=use_llm]").disabled = true; if (S.use_llm) { S.use_llm = false; renderSettings(); } }
   $("#llmChk").title = t.llm ? "Ключ найден" : "Добавь бесплатный ключ Gemini в «Студии Монетизации» (Настройки) — или ключ Claude в config\\claude_api_key.txt";

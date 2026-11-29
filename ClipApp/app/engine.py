@@ -854,6 +854,11 @@ def face_focus(info, a, b):
 def out_size(info, s):
     if s.get("format", "crop") == "original":
         return info["width"] // 2 * 2, info["height"] // 2 * 2
+    r = int(s.get("out_res", 1080) or 1080)
+    if r == 720:
+        return 720, 1280
+    if r == 480:
+        return 480, 854
     return 1080, 1920
 
 
@@ -1541,6 +1546,39 @@ def export(ctx, an, moments, s, out_dir):
     json.dump(meta, open(os.path.join(folder, "clips.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     ctx.stage("done", 1)
     return {"folder": folder, "count": len(sel)}
+
+
+def make_clips(ctx, an, moments, s):
+    """Собирает выбранные моменты в готовые клипы (со звуком, субтитрами, текстом, баннерами) для вкладки «Видео».
+    Рендер быстрый, в половинном размере — только для просмотра; экспорт потом делает полное качество."""
+    info = an["info"]
+    sel = [m for m in moments if m.get("checked", True)]
+    if not sel:
+        raise RuntimeError("Не выбрано ни одного момента")
+    need_words = (s.get("subs", {}).get("on") or s.get("jumpcut")) and s.get("use_speech", True)
+    ctx.plan([("speech", 2 if need_words else 0), ("render", 6), ("done", 0.1)])
+    words = []
+    feats = load_feats(an)
+    if need_words:
+        ctx.stage("speech")
+        words = words_for(ctx, an, s, [(m["start"], m["end"]) for m in sel])
+    ctx.stage("render")
+    out_dir = os.path.join(WORK, "clips")
+    os.makedirs(out_dir, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    p0 = int(s.get("headline", {}).get("part_start", 1) or 1)
+    res = []
+    for i, m in enumerate(sel):
+        if not m.get("text") and words:
+            m["text"] = " ".join(w["w"] for w in words if w["t"] >= m["start"] - 0.1 and w["e"] <= m["end"] + 0.1)
+        out = os.path.join(out_dir, f"{stamp}_{i + 1:02d}.mp4")
+        ctx.log(f"Собираю клип {i + 1}/{len(sel)}…")
+        render(ctx, info, m, s, words, feats, out, preview=True,
+               frac_cb=lambda f, i=i: ctx.frac((i + min(1.0, f)) / len(sel)), part=(p0 + i, p0 + len(sel) - 1))
+        res.append({"file": out, "title": m.get("title") or f"Клип {i + 1}", "start": m["start"], "end": m["end"],
+                    "duration": round(_media_len(out), 2), "moment": dict(m, _n=i, _total=len(sel))})
+    ctx.stage("done", 1)
+    return {"clips": res}
 
 
 def preview_clip(ctx, an, m, s):

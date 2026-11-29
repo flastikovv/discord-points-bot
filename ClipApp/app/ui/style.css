@@ -273,3 +273,25 @@ body.simple [data-adv]{display:none!important}
 .mom.vert .th{aspect-ratio:9/16}
 .mom.vert .times input{width:64px}
 .mom.vert .times button{padding:3px 5px}
+/* вкладки «Моменты» / «Видео» */
+.wtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-top:2px}
+.wtabs button{border:0;border-radius:8px 8px 0 0;background:transparent;color:var(--muted);padding:8px 16px;font-weight:700;font-size:14px;position:relative}
+.wtabs button.on{color:#fff;background:var(--panel)}
+.wtabs button.on::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:3px;border-radius:3px;background:var(--grad)}
+.wt-n{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;background:var(--panel2);color:var(--acc2);font-size:11px;margin-left:4px}
+.wt-n:empty{display:none}
+body.tab-vid-on .tab-mom{display:none!important}
+.vidbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:sticky;top:-12px;z-index:3;background:var(--bg);padding:8px 0}
+.vidbar .vb-left{display:flex;gap:8px;align-items:center;margin-right:auto}
+.vidbar .outdir{display:flex;gap:4px;align-items:center}
+.vidbar .outdir input{width:230px}
+.vidgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.vcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.vcard.off{opacity:.5}
+.vcard video{width:100%;aspect-ratio:9/16;background:#000;display:block}
+.vc-body{padding:8px;display:flex;flex-direction:column;gap:6px}
+.vc-title{font-weight:600}
+.vc-foot{display:flex;align-items:center;gap:6px}
+.vc-foot .vc-del{margin-left:auto;padding:3px 8px}
+.exportbar{justify-content:space-between}
+[hidden]{display:none!important}

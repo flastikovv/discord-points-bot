@@ -172,8 +172,8 @@
   </div>
 
   <div class="actions">
-    <button class="primary big" id="startBtn">▶ Старт — найти моменты</button>
-    <label class="chk inline"><input type="checkbox" id="autoExport"> и сразу экспортировать</label>
+    <button class="primary big" id="startBtn">▶ Найти моменты</button>
+    <label class="chk inline"><input type="checkbox" id="autoExport"> и сразу сделать клипы</label>
     <button class="danger" id="stopBtn" hidden>■ Стоп</button>
   </div>
   <div class="progress" id="progress" hidden>
@@ -181,26 +181,47 @@
     <div class="ptext"><span id="pStage"></span><span id="pEta"></span></div>
   </div>
 
-  <div class="momhead" id="momHead" hidden>
+  <div class="wtabs" id="workTabs">
+    <button data-tab="mom" class="on">Моменты <span class="wt-n" id="tabMomN"></span></button>
+    <button data-tab="vid">Видео <span class="wt-n" id="tabVidN"></span></button>
+  </div>
+
+  <div class="tab-vid" id="vidTab" hidden>
+    <div class="vidbar">
+      <div class="vb-left"><label class="chk inline"><input type="checkbox" id="vidAll" checked> все</label><span class="hint" id="vidSel" style="margin:0"></span></div>
+      <select id="expQuality" title="Качество экспорта">
+        <option value="normal">1080p · стандарт</option>
+        <option value="best">1080p · максимум</option>
+        <option value="fast">720p · быстро</option>
+      </select>
+      <div class="outdir"><input type="text" id="outDir" data-k="out_dir" placeholder="Папка для готовых клипов"><button class="ghost" id="pickOut" title="Выбрать папку">📁</button></div>
+      <button class="primary" id="exportBtn">⬇ Экспорт</button>
+      <button class="ghost" id="openOut" hidden title="Открыть папку с клипами">Открыть папку</button>
+      <button class="ghost danger" id="vidDel" title="Удалить отмеченные">Удалить</button>
+    </div>
+    <div class="vidgrid" id="vidGrid"></div>
+    <div class="empty" id="vidEmpty"><div class="steps"><div><b>🎬</b>Здесь будут готовые клипы — со звуком, субтитрами и текстом. Найди моменты, отметь нужные и нажми «Сделать клипы».</div></div></div>
+  </div>
+
+  <div class="momhead tab-mom" id="momHead" hidden>
     <h2>Найденные моменты <small id="momCount"></small></h2>
     <div class="momtools">
       <button class="ghost" id="selAll">Выбрать все</button><button class="ghost" id="selNone">Снять все</button>
       <span class="addm"><input type="text" id="addA" placeholder="начало" class="short"><input type="text" id="addB" placeholder="конец" class="short"><button class="ghost" id="addBtn">+ Свой отрезок</button></span>
     </div>
   </div>
-  <div id="moments" class="moments"></div>
-  <div class="empty" id="empty">
+  <div id="moments" class="moments tab-mom"></div>
+  <div class="empty tab-mom" id="empty">
     <div class="steps">
       <div><b>1</b>Выбери видео, перетащи его в окно или вставь ссылку</div>
       <div><b>2</b>Настрой слева: стрим/видео, сама или вручную, субтитры, текст, баннеры</div>
-      <div><b>3</b>Нажми «Старт», отметь нужные моменты и жми «Экспорт»</div>
+      <div><b>3</b>Найди моменты, сделай клипы, посмотри их во вкладке «Видео» и жми «Экспорт»</div>
     </div>
   </div>
 
-  <div class="exportbar" id="exportBar" hidden>
-    <div class="outdir"><span>Папка экспорта:</span><input type="text" id="outDir" data-k="out_dir" placeholder="выбери кнопкой или вставь путь, например E:\videos\нарезки"><button class="ghost" id="pickOut">Выбрать…</button></div>
-    <button class="primary big" id="exportBtn">⬇ Экспорт выбранных</button>
-    <button class="ghost" id="openOut" hidden>Открыть папку с клипами</button>
+  <div class="exportbar tab-mom" id="exportBar" hidden>
+    <span class="hint" style="margin:0">Отметь нужные моменты — программа соберёт их в клипы со звуком и субтитрами, их можно будет посмотреть во вкладке «Видео».</span>
+    <button class="primary big" id="makeBtn">🎬 Сделать клипы</button>
   </div>
 
   <details class="log"><summary>Журнал</summary><pre id="log"></pre></details>
@@ -259,5 +280,6 @@
 <script src="/ui/app.js"></script>
 <script src="/ui/layout.js"></script>
 <script src="/ui/simple.js"></script>
+<script src="/ui/videos.js"></script>
 </body>
 </html>
