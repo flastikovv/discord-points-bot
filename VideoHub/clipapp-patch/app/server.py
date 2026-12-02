@@ -17,7 +17,7 @@ os.makedirs(engine.WORK, exist_ok=True)
 
 DEFAULTS = {
     "source_type": "video", "cut_mode": "auto", "clip_count": 5, "min_len": 20, "max_len": 60,
-    "keywords": "", "use_speech": True, "language": "auto", "use_llm": False,
+    "keywords": "", "story_min": 30, "story_max": 90, "story_count": 0, "use_speech": True, "language": "auto", "use_llm": False,
     "stream_scan": "active", "active_share": 35, "audio_track": 0,
     "manual_kind": "ranges", "ranges": "", "fixed_len": 30, "fixed_from": "", "fixed_to": "",
     "format": "crop", "crop_mode": "face", "focus": 50, "zoom": 1.25,
@@ -40,6 +40,7 @@ DEFAULTS = {
     "frame": {"x": 0.342, "y": 0.0, "w": 0.316, "h": 1.0},
     "hook": {"on": False, "secs": 1.6},
     "autozoom": {"on": False, "strength": 15},
+    "blur_y": 50, "blur_sigma": 12, "blur_dark": 22,
     "shrink": {"on": False, "size": 85, "y": 50, "bg": "blur"},
     "out_dir": "", "dl_quality": 1080, "live_minutes": 0, "live_from_start": False, "dl_section": "",
 }
@@ -438,7 +439,7 @@ class H(BaseHTTPRequestHandler):
         t = engine.TOOLS
         return {"settings": load_settings(), "presets": list_presets(), "analysis": STATE["analysis"],
                 "tools": {"ffmpeg": bool(t.get("ffmpeg")), "whisper": bool(t.get("whisper") and t.get("model")),
-                          "nvenc": engine.nvenc_ok(), "llm": llm.available()},
+                          "nvenc": bool(engine.gpu_encoder()), "gpu": engine.gpu_encoder() or "", "llm": llm.available()},
                 **self.job()}
 
     def do_POST(self):
@@ -612,11 +613,19 @@ class H(BaseHTTPRequestHandler):
         an = STATE["analysis"]
         if not an:
             raise RuntimeError("Сначала загрузи видео")
-        a, b = engine.parse_time(d["start"]), engine.parse_time(d["end"])
+        pcs = [[float(x[0]), min(float(x[1]), an["info"]["duration"])] for x in (d.get("pieces") or []) if float(x[1]) > float(x[0])]
+        if pcs:
+            a, b = min(x[0] for x in pcs), max(x[1] for x in pcs)
+        else:
+            a, b = engine.parse_time(d["start"]), engine.parse_time(d["end"])
         if b <= a:
             raise RuntimeError("Конец раньше начала")
         m = {"start": a, "end": min(b, an["info"]["duration"]), "score": 0, "score100": None, "parts": {}, "text": "",
-             "first": "", "checked": True, "id": f"u{int(time.time() * 10)}", "title": d.get("title") or f"Клип {engine.fmt_time(a)}"}
+             "first": "", "checked": True, "id": f"u{int(time.time() * 10)}{len(an['moments'])}",
+             "title": d.get("title") or f"Клип {engine.fmt_time(a)}"}
+        if len(pcs) > 1:
+            m["pieces"] = pcs
+            a, b = pcs[0]
         th = os.path.join(an["workdir"], "thumbs", f"{int(a * 10)}.jpg")
         os.makedirs(os.path.dirname(th), exist_ok=True)
         if an["info"]["has_video"] and not os.path.isfile(th):
@@ -1039,7 +1048,7 @@ def main():
             DIALOGS.warm()
         except Exception as e:
             log(f"dialog warm failed: {e}")
-        engine.nvenc_ok()
+        engine.gpu_encoder()
         try:
             import llm  # noqa: F401
             llm.available()

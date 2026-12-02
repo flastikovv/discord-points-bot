@@ -43,7 +43,12 @@
 
 <details open><summary>2. Нарезка</summary>
   <div class="row"><span class="lbl">Кто выбирает моменты</span>
-    <div class="seg" data-k="cut_mode"><button data-v="auto">Сама</button><button data-v="manual">Я выбираю</button><button data-v="whole">Весь клип</button></div></div>
+    <div class="seg" data-k="cut_mode"><button data-v="auto">Сама</button><button data-v="stories">По сюжетам</button><button data-v="manual">Я выбираю</button><button data-v="whole">Весь клип</button></div></div>
+  <div data-show="cut_mode=stories">
+    <div class="hint">Программа слушает весь ролик, делит его на отдельные истории (например «прыжок с парашютом», «хоккей») и делает из каждой шортс со своим названием. Если развязку истории в ролике переставили в другое место — сама приклеит её куда нужно. Лучше всего с ИИ (ключ Gemini из Студии); без него делит по смене тем в речи.</div>
+    <div class="row"><span class="lbl">Длина шортса, с</span><input class="num" type="number" min="10" max="600" data-k="story_min" data-num><span class="unit">—</span><input class="num" type="number" min="15" max="900" data-k="story_max" data-num></div>
+    <div class="row"><span class="lbl">Сколько историй</span><input class="num" type="number" min="0" max="50" data-k="story_count" data-num><span class="unit">0 = все, что найдёт</span></div>
+  </div>
   <div class="hint" data-show="cut_mode=whole">Всё видео станет одним клипом — на него наложатся раскладка, фон, субтитры, хук и остальные эффекты. Удобно для Twitch-клипов.</div>
   <div data-show="cut_mode=auto">
     <div class="row"><span class="lbl">Сколько клипов</span><input type="range" min="1" max="30" data-k="clip_count"><input class="num" type="number" min="1" max="60" data-k="clip_count" data-num></div>
@@ -72,7 +77,7 @@
 <details><summary>3. Формат и звук</summary>
   <div class="row"><span class="lbl">Кадр</span>
     <div class="seg" data-k="format"><button data-v="crop">9:16 обрезка</button><button data-v="stream">Стрим: вебка + игра</button><button data-v="blur">Размытый фон</button><button data-v="original">Как есть</button></div></div>
-  <div class="framecard" data-show="format=crop|format=stream">
+  <div class="framecard" data-show="format=crop|format=stream|format=blur">
     <canvas id="layoutMini" width="108" height="192" title="Как будет выглядеть"></canvas>
     <div class="framecard-body">
       <b id="frameTitle">Что видно в клипе</b>
@@ -92,7 +97,7 @@
     <div class="row" data-show="stream.divider"><span class="lbl">Толщина и цвет</span><input type="range" min="2" max="24" data-k="stream.div_w"><output data-o="stream.div_w" data-suf=" px"></output><input type="color" data-k="stream.div_color"></div>
   </div>
   <div class="row" data-show="format=blur"><span class="lbl">Сдвиг влево ↔ вправо</span><input type="range" min="0" max="100" data-k="focus"><output data-o="focus" data-suf="%"></output></div>
-  <div class="row" data-show="format=blur"><span class="lbl">Увеличение картинки</span><input type="range" min="1" max="2" step="0.05" data-k="zoom"><output data-o="zoom" data-suf="×"></output></div>
+  <div class="row" data-show="format=blur"><span class="lbl">Увеличение картинки</span><input type="range" min="1" max="3" step="0.05" data-k="zoom"><output data-o="zoom" data-suf="×"></output></div>
   <label class="chk" data-show="format!=original"><input type="checkbox" data-k="shrink.on"> 🔲 Уменьшить видео в кадре (вокруг — фон)</label>
   <div data-show="shrink.on&format!=original">
     <div class="row"><span class="lbl">Размер видео</span><input type="range" min="40" max="100" data-k="shrink.size"><output data-o="shrink.size" data-suf="%"></output></div>
@@ -310,6 +315,8 @@
           <div class="ed-label"><span class="ed-n" id="edN2">2</span>Двигай и приближай</div>
           <div class="hint" id="edMoveHint">Тяни картинку мышкой прямо в превью. Колёсико мыши — ближе / дальше.</div>
           <div class="row"><span class="lbl ed-lbl">Приближение</span><input type="range" id="edZoom" min="1" max="6" step="0.01"><output id="edZoomO"></output></div>
+          <div class="row" data-for="blur" hidden><span class="lbl ed-lbl">Размытие фона</span><input type="range" id="edBlur" min="3" max="40"><output id="edBlurO"></output></div>
+          <div class="row" data-for="blur" hidden><span class="lbl ed-lbl">Затемнение фона</span><input type="range" id="edDark" min="0" max="70"><output id="edDarkO"></output></div>
           <div class="row" title="Меньше 100% — видео меньше кадра, вокруг размытый фон"><span class="lbl ed-lbl">Размер в кадре</span><input type="range" id="edShrink" min="40" max="100"><output id="edShrinkO"></output></div>
           <div class="row"><button id="edCenter">По центру</button><button id="edReset">Сбросить</button></div>
         </div>
@@ -344,13 +351,18 @@
     <h3 id="trimTitle" style="margin:0 0 10px">Выбери отрезок</h3>
     <video id="trimVid" playsinline></video>
     <div class="trim-tl" id="trimTl" title="Тяни ручки: слева — начало, справа — конец. Клик по шкале — перемотка">
-      <div class="trim-sel" id="trimSel"></div><div class="trim-ph" id="trimPh"></div>
+      <div id="trimMarks"></div><div class="trim-sel" id="trimSel"></div><div class="trim-ph" id="trimPh"></div>
       <div class="trim-h a" id="trimA" title="Начало"></div><div class="trim-h b" id="trimB" title="Конец"></div>
     </div>
     <div class="trim-info"><span>Начало <b id="trimAo"></b></span><span>Конец <b id="trimBo"></b></span><span>Длина <b id="trimLo"></b></span><span class="grow"></span><span class="hint" style="margin:0">Пробел — пауза</span></div>
     <div class="row" style="margin-top:8px">
       <button id="trimPlay">▶ Проиграть отрезок</button><button id="trimSetA">⇤ Начало = сейчас</button><button id="trimSetB">Конец = сейчас ⇥</button>
+      <button id="trimMore" title="Запомнить этот отрезок и выбрать ещё один">＋ Ещё отрезок</button>
       <span class="grow"></span><button id="trimCancel">Отмена</button><button class="primary" id="trimOk">Готово</button>
+    </div>
+    <div class="trim-list" id="trimListRow" hidden>
+      <span class="lbl">Отрезки:</span><div id="trimList" class="trim-chips"></div><span class="grow"></span>
+      <label class="chk" title="Все отрезки идут подряд в одном клипе — в том порядке, как в списке"><input type="checkbox" id="trimJoin" checked> Склеить в один клип</label>
     </div>
   </div>
 </div>

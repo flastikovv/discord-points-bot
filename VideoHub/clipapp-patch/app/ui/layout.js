@@ -7,6 +7,7 @@ const ED = { vid: null, fill: null, srcW: 16, srcH: 9, slot: "cam", drag: null, 
 const CW = 405, CHt = 720;   // холст превью
 
 const isStream = () => S.format === "stream";
+const isBlur = () => S.format === "blur";
 function st() {
   const x = S.stream || (S.stream = {});
   x.cam = Object.assign({ x: 0, y: 0, w: 0.28, h: 0.32 }, x.cam || {});
@@ -40,11 +41,18 @@ function fit(r, slot) {
 }
 function maxW(slot) { const sl = slots()[slot]; const ratio = (sl.h / sl.w) * (ED.srcW / ED.srcH); return Math.min(1, 1 / ratio); }
 function fitAll() {
+  if (isBlur()) return;
   if (isStream()) { st().cam = fit(st().cam, "cam"); st().game = fit(st().game, "game"); }
   else S.frame = fit(frameRect(), "frame");
 }
 
 // --------------------------------------------------------------- отрисовка
+// «Размытый фон»: где лежит чёткая картинка (как в engine: обрезка по ширине на zoom, вписать в кадр)
+function blurBox(W, H, sW, sH) {
+  const z = clamp(+S.zoom || 1, 1, 3), fx = clamp(+(S.focus ?? 50), 0, 100) / 100;
+  const cw = sW / z, kk = Math.min(W / cw, H / sH), w = cw * kk, h = sH * kk;
+  return { z, sx: (sW - cw) * fx, sw: cw, x: (W - w) / 2, y: (H - h) * clamp(+(S.blur_y ?? 50), 0, 100) / 100, w, h };
+}
 function drawScene(ctx, W, H, opts = {}) {
   const k = W / CW;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
@@ -52,6 +60,16 @@ function drawScene(ctx, W, H, opts = {}) {
   const v = opts.img || ED.vid;
   const ready = opts.img ? opts.img.naturalWidth > 0 : (v && v.readyState >= 2);
   const sW = opts.img ? opts.img.naturalWidth : ED.srcW, sH = opts.img ? opts.img.naturalHeight : ED.srcH;
+  if (isBlur()) {
+    if (!ready) { ctx.fillStyle = "rgba(229,50,45,.22)"; ctx.fillRect(0, 0, W, H); return; }
+    const kc = Math.max(W / sW, H / sH);
+    ctx.save(); ctx.filter = `blur(${Math.round((+S.blur_sigma || 12) * W / 300)}px) brightness(${(1 - (+(S.blur_dark ?? 22)) / 100).toFixed(2)}) saturate(1.2)`;
+    ctx.drawImage(v, (W - sW * kc * 1.08) / 2, (H - sH * kc * 1.08) / 2, sW * kc * 1.08, sH * kc * 1.08); ctx.restore();
+    const bb = blurBox(W, H, sW, sH);
+    ctx.drawImage(v, bb.sx, 0, bb.sw, sH, bb.x, bb.y, bb.w, bb.h);
+    if (opts.highlight) { ctx.strokeStyle = "rgba(229,50,45,.9)"; ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.strokeRect(bb.x + 1, bb.y + 1, bb.w - 2, bb.h - 2); ctx.setLineDash([]); }
+    return;
+  }
   const sl = slots();
   for (const [name, b] of Object.entries(sl)) {
     const bx = b.x * k, by = b.y * k, bw = b.w * k, bh = b.h * k;
@@ -248,12 +266,13 @@ function loop() {
 }
 function drawLayoutMini() {
   const cv = $("#layoutMini");
-  if (!cv || !["crop", "stream"].includes(S.format)) return;
+  if (!cv || !["crop", "stream", "blur"].includes(S.format)) return;
   drawTo(cv.getContext("2d"), cv.width, cv.height, {});
   const t = $("#frameTitle"), h = $("#frameHint");
-  if (t) t.textContent = isStream() ? "Вебка + низ" : "Что видно в клипе";
+  if (t) t.textContent = isStream() ? "Вебка + низ" : isBlur() ? "Размытый фон" : "Что видно в клипе";
   if (h) h.textContent = isStream()
     ? "Выбери, где вебка и что внизу — двигай картинку мышкой прямо в превью."
+    : isBlur() ? "Посмотри, как будет: двигай видео мышкой, колёсико — крупнее / мельче, размытие и затемнение фона — ползунками."
     : "Выбери, какая часть видео попадёт в вертикальный кадр, и посмотри, как будет.";
 }
 
@@ -276,8 +295,14 @@ function syncSide() {
   $("#edMoveHint").textContent = fileSlot
     ? "Фон растягивается на весь низ сам — двигать его не нужно."
     : "Тяни картинку мышкой. Жёлтые уголки — уменьшить видео в кадре, фон вокруг — выше/ниже. Колёсико — ближе / дальше.";
-  const r = regionOf(ED.slot), z = maxW(ED.slot) / r.w;
+  const r = regionOf(ED.slot), z = isBlur() ? clamp(+S.zoom || 1, 1, 3) : maxW(ED.slot) / r.w;
   $("#edZoom").value = z; $("#edZoomO").textContent = z.toFixed(1) + "×";
+  if (isBlur()) $("#edMoveHint").textContent = "Тяни видео мышкой: влево-вправо — какая часть видна, вверх-вниз — где в кадре. Колёсико — крупнее / мельче.";
+  $$("#layoutModal [data-for=blur]").forEach((el) => { el.hidden = !isBlur(); });
+  if ($("#edBlur")) {
+    $("#edBlur").value = +S.blur_sigma || 12; $("#edBlurO").textContent = $("#edBlur").value;
+    $("#edDark").value = +(S.blur_dark ?? 22); $("#edDarkO").textContent = $("#edDark").value + "%";
+  }
   $("#edZoom").disabled = fileSlot;
   const sk = Math.round(shrinkK() * 100);
   $("#edShrink").value = sk; $("#edShrinkO").textContent = sk + "%";
@@ -302,6 +327,7 @@ function shrinkHit(e) {
 }
 $("#edShrink").addEventListener("input", (e) => setShrink(+e.target.value));
 function setZoom(z, slot = ED.slot) {
+  if (isBlur()) { S.zoom = Math.round(clamp(z, 1, 3) * 100) / 100; syncSide(); saveSoon(); return; }
   const r = regionOf(slot), w = maxW(slot) / clamp(z, 1, 6);
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
   setRegion(slot, fit({ x: cx - w / 2, y: cy - (w * r.h / r.w) / 2, w, h: w * r.h / r.w }, slot));
@@ -313,7 +339,8 @@ async function openEditor() {
   const src = $("#source").value.trim().replace(/^"|"$/g, "");
   let m;
   try { m = await api("media_src", { path: src }); } catch (e) { toast(e.message, true); return; }
-  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode, subs: S.subs, shrink: S.shrink, headline: S.headline }));
+  ED.backup = JSON.parse(JSON.stringify({ stream: S.stream, frame: S.frame, crop_mode: S.crop_mode, subs: S.subs, shrink: S.shrink, headline: S.headline,
+    zoom: S.zoom, focus: S.focus, blur_y: S.blur_y, blur_sigma: S.blur_sigma, blur_dark: S.blur_dark }));
   ED.srcW = m.width || 16; ED.srcH = m.height || 9;
   ED.open = true;
   $("#layoutModal").hidden = false; $("#edLoading").hidden = false;
@@ -346,13 +373,13 @@ async function loadFill() {
 }
 function closeEditor(keep) {
   if (!keep && ED.backup) Object.assign(S, JSON.parse(JSON.stringify(ED.backup)));
-  if (keep && !isStream()) S.crop_mode = "manual";
+  if (keep && S.format === "crop") S.crop_mode = "manual";
   ED.open = false;
   if (ED.vid) { ED.vid.pause(); ED.vid.removeAttribute("src"); ED.vid.load(); }
   if (ED.fill) { ED.fill.pause(); ED.fill = null; }
   $("#layoutModal").hidden = true; $("#edPlay").textContent = "▶";
   renderSettings(); saveSoon();
-  if (keep) toast(isStream() ? "Раскладка сохранена. Сохрани пресет, чтобы потом выбрать её в один клик" : "Кадр сохранён — режим «Как настроил»");
+  if (keep) toast(isStream() ? "Раскладка сохранена. Сохрани пресет, чтобы потом выбрать её в один клик" : isBlur() ? "Размытый фон настроен" : "Кадр сохранён — режим «Как настроил»");
 }
 
 $("#layoutBtn").onclick = openEditor;
@@ -434,11 +461,15 @@ $("#edBgFolder").onclick = () => api("bg_folder", {}).catch((e) => toast(e.messa
 $$("#edCamPos button").forEach((b) => b.onclick = () => { st().cam_pos = b.dataset.v; fitAll(); syncSide(); });
 $("#edCamH").addEventListener("input", () => { st().cam_h = +$("#edCamH").value; fitAll(); syncSide(); });
 $("#edZoom").addEventListener("input", () => setZoom(+$("#edZoom").value));
+$("#edBlur").addEventListener("input", () => { S.blur_sigma = +$("#edBlur").value; syncSide(); saveSoon(); });
+$("#edDark").addEventListener("input", () => { S.blur_dark = +$("#edDark").value; syncSide(); saveSoon(); });
 $("#edCenter").onclick = () => {
+  if (isBlur()) { S.focus = 50; S.blur_y = 50; syncSide(); saveSoon(); return; }
   const r = regionOf(ED.slot);
   setRegion(ED.slot, fit({ x: (1 - r.w) / 2, y: (1 - r.h) / 2, w: r.w, h: r.h }, ED.slot)); syncSide();
 };
 $("#edReset").onclick = () => {
+  if (isBlur()) { S.focus = 50; S.blur_y = 50; S.zoom = 1; S.blur_sigma = 12; S.blur_dark = 22; syncSide(); saveSoon(); return; }
   const d = { cam: { x: 0, y: 0, w: 0.28, h: 0.32 }, game: { x: 0, y: 0, w: 1, h: 1 }, frame: { x: 0.3, y: 0, w: 0.4, h: 1 } }[ED.slot];
   const r = fit(d, ED.slot);
   if (ED.slot !== "cam") { r.x = (1 - r.w) / 2; r.y = (1 - r.h) / 2; }
@@ -476,7 +507,8 @@ $("#edCanvas").addEventListener("pointerdown", (e) => {
   ED.slot = slotAt(e); syncSide();
   if (isStream() && ED.slot === "game" && st().game_src === "file") return;
   const b = $("#edCanvas").getBoundingClientRect();
-  ED.drag = { x0: e.clientX, y0: e.clientY, r0: Object.assign({}, regionOf(ED.slot)), sc: CW / b.width / shrinkK() };
+  ED.drag = { x0: e.clientX, y0: e.clientY, r0: Object.assign({}, regionOf(ED.slot)), sc: CW / b.width / shrinkK(),
+    f0: +(S.focus ?? 50), by0: +(S.blur_y ?? 50) };
   $("#edCanvas").setPointerCapture(e.pointerId);
 });
 $("#edCanvas").addEventListener("pointermove", (e) => {
@@ -501,6 +533,12 @@ $("#edCanvas").addEventListener("pointermove", (e) => {
   const hov = shrinkHit(e);
   $("#edCanvas").style.cursor = hov === "corner" ? "nwse-resize" : (hov === "bg" || subHit(e) || hlHit(e)) ? "ns-resize" : "";
   const d = ED.drag; if (!d) return;
+  if (isBlur()) {
+    const dx = (e.clientX - d.x0) * d.sc, dy = (e.clientY - d.y0) * d.sc, bb = blurBox(CW, CHt, ED.srcW, ED.srcH);
+    if (bb.z > 1.001) S.focus = Math.round(clamp(d.f0 - dx / bb.w / (bb.z - 1) * 100, 0, 100));
+    if (CHt - bb.h > 2) S.blur_y = Math.round(clamp(d.by0 + dy / (CHt - bb.h) * 100, 0, 100));
+    saveSoon(); return;
+  }
   const sl = slots()[ED.slot];
   const dx = (e.clientX - d.x0) * d.sc, dy = (e.clientY - d.y0) * d.sc;
   const r = Object.assign({}, d.r0);
@@ -518,6 +556,7 @@ $("#edCanvas").addEventListener("wheel", (e) => {
   e.preventDefault();
   ED.slot = slotAt(e);
   if (isStream() && ED.slot === "game" && st().game_src === "file") return;
+  if (isBlur()) { setZoom((+S.zoom || 1) * (e.deltaY < 0 ? 1.08 : 1 / 1.08)); return; }
   const z = maxW(ED.slot) / regionOf(ED.slot).w;
   const sz = Math.round(shrinkK() * 100);
   if (e.deltaY > 0 && z <= 1.001) { setShrink(sz - 4); return; }   // дальше некуда отдалять — уменьшаем видео в кадре
@@ -548,7 +587,7 @@ async function ensureFillImg() {
   ED.fillImg = b ? await loadImg(b.thumb) : null;
 }
 async function decorateMoments() {
-  if (!AN || !AN.moments || !["crop", "stream"].includes(S.format)) {
+  if (!AN || !AN.moments || !["crop", "stream", "blur"].includes(S.format)) {
     $$(".mom").forEach((el) => el.classList.remove("vert"));
     return;
   }

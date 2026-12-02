@@ -84,6 +84,47 @@ def nvenc_ok():
             _NVENC = False
     return _NVENC
 
+_GPU = None
+
+
+def gpu_encoder():
+    """Какой видеокартой можно кодировать: nvenc (NVIDIA), qsv (Intel), amf (AMD) или None."""
+    global _GPU
+    if _GPU is None:
+        _GPU = ""
+        for enc in ("h264_nvenc", "h264_qsv", "h264_amf"):
+            try:
+                r = subprocess.run([TOOLS["ffmpeg"], "-v", "error", "-f", "lavfi", "-i", "color=s=640x360:d=0.3",
+                                    "-pix_fmt", "yuv420p" if enc != "h264_qsv" else "nv12", "-c:v", enc, "-f", "null", "-"],
+                                   capture_output=True, timeout=30, creationflags=NOWIN)
+                if r.returncode == 0:
+                    _GPU = enc
+                    break
+            except Exception:
+                pass
+    return _GPU or None
+
+
+def video_encoder(s, preview=False):
+    """Параметры кодека: видеокарта, если есть (в разы быстрее), иначе x264 с быстрым пресетом."""
+    q = s.get("quality", "normal")
+    g = gpu_encoder() if s.get("encoder", "auto") in ("auto", "nvenc") else None
+    if g == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p2" if preview else ("p6" if q == "best" else "p4"), "-rc", "vbr",
+                "-cq", "28" if preview else {"fast": "24", "best": "19"}.get(q, "21"), "-b:v", "0", "-maxrate", "14M",
+                "-bufsize", "20M", "-profile:v", "high"]
+    if g == "h264_qsv":
+        return ["-c:v", "h264_qsv", "-preset", "veryfast" if preview else ("slow" if q == "best" else "faster"),
+                "-global_quality", "28" if preview else {"fast": "25", "best": "19"}.get(q, "22"), "-look_ahead", "0"]
+    if g == "h264_amf":
+        qp = "28" if preview else {"fast": "25", "best": "19"}.get(q, "22")
+        return ["-c:v", "h264_amf", "-quality", "speed" if preview or q == "fast" else ("quality" if q == "best" else "balanced"),
+                "-rc", "cqp", "-qp_i", qp, "-qp_p", qp, "-qp_b", qp]
+    if preview:
+        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28"]
+    return ["-c:v", "libx264", "-preset", {"fast": "superfast", "best": "medium"}.get(q, "faster"), "-crf",
+            {"fast": "23", "best": "18"}.get(q, "20")]
+
 # ------------------------------------------------------------------------------------------ job ctx
 
 class Cancelled(Exception):
@@ -757,6 +798,100 @@ def source_title(info, path):
     return t[:90]
 
 
+def _snap(t, sents, side):
+    """Подвинуть границу куска к ближайшей границе фразы (не резать слово/фразу посередине)."""
+    best, bd = t, 3.0
+    for x in sents:
+        v = x["t"] if side == "a" else x["e"]
+        if abs(v - t) < bd:
+            best, bd = v, abs(v - t)
+    return max(0.0, best - 0.15) if side == "a" else best + 0.25
+
+
+def _topic_blocks(sents, dur, lo=60.0, hi=420.0):
+    """Без ИИ: делим ролик на темы по смене словаря (TextTiling) — границы там, где слова соседних окон мало пересекаются."""
+    if not sents:
+        return [(0.0, dur)]
+    stop = set("и в на не что это я ты он она мы вы они а но да ну вот так как же ли то бы у с по за от до из к о об ещё уже "
+               "его её их мне тебе там тут вообще просто короче типа щас сейчас всё все был была было были будет есть "
+               "the a an and or but to of in on at is are was were be it this that i you he she we they".split())
+    win = 45.0
+    def bag(a, b):
+        d = {}
+        for x in sents:
+            if x["t"] >= a and x["e"] <= b:
+                for w in re.findall(r"[a-zа-яё]{4,}", x["text"].lower()):
+                    if w not in stop:
+                        d[w[:6]] = d.get(w[:6], 0) + 1
+        return d
+    pts, t = [], win
+    while t < dur - win:
+        A, B = bag(t - win, t), bag(t, t + win)
+        num = sum(A[k] * B.get(k, 0) for k in A)
+        den = (sum(v * v for v in A.values()) * sum(v * v for v in B.values())) ** 0.5 or 1
+        pts.append((t, num / den))
+        t += 10.0
+    cuts, last = [], 0.0
+    for i in range(1, len(pts) - 1):
+        t, v = pts[i]
+        if v <= pts[i - 1][1] and v <= pts[i + 1][1] and v < 0.12 and t - last >= lo:
+            cuts.append(t)
+            last = t
+    edges = [0.0] + cuts + [dur]
+    out = []
+    for a, b in zip(edges, edges[1:]):
+        while b - a > hi:
+            out.append((a, a + hi))
+            a += hi
+        out.append((a, b))
+    return out
+
+
+def story_moments(ctx, words, feats, s, dur, title=""):
+    """«По сюжетам»: ролик делится на отдельные истории, каждая — свой шортс со своим названием (может быть из нескольких кусков)."""
+    sents = sentences(words)
+    if not sents:
+        raise RuntimeError("Для режима «По сюжетам» нужна речь в видео — не удалось её распознать")
+    lo, hi = float(s.get("story_min", 30) or 30), float(s.get("story_max", 90) or 90)
+    out = []
+    try:
+        import llm
+        if not llm.available():
+            raise RuntimeError("нет ключа ИИ")
+        lines, cur = [], []
+        for x in sents:                                      # расшифровка строками ~15 с
+            cur.append(x)
+            if cur[-1]["e"] - cur[0]["t"] >= 15 or x is sents[-1]:
+                lines.append((cur[0]["t"], cur[-1]["e"], " ".join(c["text"] for c in cur)[:400]))
+                cur = []
+        for st in llm.stories(ctx, lines, s, dur, title):
+            pcs = [[round(_snap(a, sents, "a"), 2), round(min(dur, _snap(b, sents, "e")), 2)] for a, b in st["pieces"]]
+            pcs = [p for p in pcs if p[1] - p[0] >= 1.5]
+            if not pcs:
+                continue
+            text = " ".join(x["text"] for p in pcs for x in sents if x["t"] >= p[0] - 0.5 and x["e"] <= p[1] + 0.5)
+            c = {"start": min(p[0] for p in pcs), "end": max(p[1] for p in pcs), "title": st["title"],
+                 "score": st["score"] / 100, "score100": st["score"], "parts": {"ИИ": round(st["score"] / 100, 2)},
+                 "text": text[:1500], "first": ""}
+            if len(pcs) > 1:
+                c["pieces"] = pcs
+            out.append(c)
+    except Exception as e:
+        ctx.log(f"ИИ не помог ({e}) — делю на темы сам, по смене слов в речи")
+        cands = score_moments(words, sents, feats, dict(s, min_len=lo, max_len=hi), dur)
+        for a, b in _topic_blocks(sents, dur):
+            inside = [c for c in cands if c["start"] >= a - 1 and c["end"] <= b + 1]
+            if inside:
+                out.append(max(inside, key=lambda c: c.get("score", 0)))
+    if not out:
+        raise RuntimeError("Не нашёл сюжетов. Попробуй «Сама» или «Я выбираю».")
+    n = int(s.get("story_count", 0) or 0)
+    if n and len(out) > n:
+        out = sorted(out, key=lambda c: -c.get("score100", 0) or 0)[:n]
+    out.sort(key=lambda c: c["start"])
+    return out
+
+
 def manual_moments(s, duration):
     out = []
     if s.get("cut_mode") == "whole":                       # «Весь клип»: всё видео — один клип, эффекты на всю длину
@@ -777,13 +912,21 @@ def manual_moments(s, duration):
             ln = ln.strip()
             if not ln:
                 continue
-            m = re.match(r"^\s*([\d:.,]+)\s*(?:-|–|—|до|to)\s*([\d:.,]+)\s*(.*)$", ln)
+            rng = r"[\d:.,]+\s*(?:-|–|—|до|to)\s*[\d:.,]+"
+            m = re.match(r"^\s*(" + rng + r"(?:\s*\+\s*" + rng + r")*)\s*(.*)$", ln)
             if not m:
-                raise ValueError(f"Не понял строку диапазона: «{ln}». Пиши так: 1:05-1:40")
-            a, b = parse_time(m.group(1)), parse_time(m.group(2))
-            if b <= a:
-                raise ValueError(f"Конец раньше начала: «{ln}»")
-            out.append({"start": round(a, 2), "end": round(min(b, duration), 2), "title": m.group(3).strip()})
+                raise ValueError(f"Не понял строку диапазона: «{ln}». Пиши так: 1:05-1:40 (несколько кусков в один клип: 1:05-1:40 + 3:10-3:30)")
+            pcs = []
+            for part in m.group(1).split("+"):
+                mm = re.match(r"^\s*([\d:.,]+)\s*(?:-|–|—|до|to)\s*([\d:.,]+)\s*$", part)
+                a, b = parse_time(mm.group(1)), parse_time(mm.group(2))
+                if b <= a:
+                    raise ValueError(f"Конец раньше начала: «{part.strip()}»")
+                pcs.append([round(a, 2), round(min(b, duration), 2)])
+            c = {"start": min(x[0] for x in pcs), "end": max(x[1] for x in pcs), "title": m.group(2).strip()}
+            if len(pcs) > 1:
+                c["pieces"] = pcs
+            out.append(c)
     for c in out:
         c.update({"score": 0, "score100": None, "parts": {}, "text": "", "first": ""})
     return out
@@ -800,9 +943,10 @@ def analyse(ctx, source, s):
     """Download (if URL), probe, audio features, transcript, moments. Returns dict for the UI."""
     stream = s.get("source_type") == "stream"
     auto = s.get("cut_mode", "auto") == "auto"
+    stories = s.get("cut_mode") == "stories"
     use_speech = s.get("use_speech", True)
     st = [("download", 3 if is_url(source) else 0), ("probe", 0.2), ("audio", 1), ("features", 0.5),
-          ("speech", 6 if (auto and use_speech) else 0.1), ("score", 0.5), ("llm", 0.5), ("thumbs", 0.5)]
+          ("speech", 6 if ((auto and use_speech) or stories) else 0.1), ("score", 0.5), ("llm", 2 if stories else 0.5), ("thumbs", 0.5)]
     ctx.plan(st)
     if is_url(source):
         ctx.stage("download")
@@ -823,7 +967,16 @@ def analyse(ctx, source, s):
         feats = audio_features(wav, wd)
     dur = info["duration"]
     words, moments = [], []
-    if auto:
+    if stories:
+        if not wav:
+            raise RuntimeError("В видео нет звука — режиму «По сюжетам» нужна речь")
+        ctx.stage("speech")
+        ctx.log("Распознаю речь всего ролика (whisper)…")
+        words = transcribe(ctx, wav, wd, s.get("language", "auto"), [(0, dur)], dur)
+        ctx.log(f"Слов распознано: {len(words)}")
+        ctx.stage("llm")
+        moments = story_moments(ctx, words, feats, s, dur, source_title(info, source))
+    elif auto:
         if wav and use_speech:
             ctx.stage("speech")
             rngs = [(0, dur)]
@@ -864,7 +1017,8 @@ def analyse(ctx, source, s):
     st_ = source_title(info, source)
     for i, m in enumerate(moments):
         m["id"] = f"m{i}_{int(m['start'] * 10)}"
-        if not m.get("title") and st_ and (s.get("cut_mode") == "whole" or not (m.get("text") or "").strip()):
+        if not m.get("title") and st_ and (s.get("cut_mode") == "whole" or not (m.get("text") or "").strip()) \
+                and s.get("cut_mode") != "stories":
             m["title"] = st_ if len(moments) == 1 else f"{st_} #{i + 1}"
         m["title"] = m.get("title") or make_title(m)
         th = os.path.join(tdir, f"{int(m['start'] * 10)}.jpg")
@@ -1426,7 +1580,7 @@ def autozoom_filter(peaks, W, H, fps, strength):
     x0, x1 = f"W/2-W/2/{Z}", f"W/2+W/2/{Z}"
     y0, y1 = f"H/2-H/2/{Z}", f"H/2+H/2/{Z}"
     return (f"perspective=x0='{x0}':y0='{y0}':x1='{x1}':y1='{y0}':x2='{x0}':y2='{y1}':x3='{x1}':y3='{y1}':"
-            f"interpolation=cubic:eval=frame")
+            f"interpolation=linear:eval=frame")
 
 
 def add_hook(ctx, path, h0, secs, venc, has_audio):
@@ -1462,25 +1616,113 @@ def _has_audio(path):
     return bool(r.stdout.strip())
 
 
+def align_words(words, feats):
+    """whisper иногда ставит слова, сказанные после паузы, прямо в тишину — субтитры «убегают вперёд».
+    Сверяем каждое слово с громкостью: слово в тишине переезжает к началу следующей речи, порядок сохраняется."""
+    if not words or not feats or "db" not in feats:
+        return words
+    db = feats["db"]
+    n = len(db)
+    if n < 8:
+        return words
+    floor = float(feats["floor"][0]) if "floor" in feats else float(np.percentile(db, 10))
+    thr = max(floor + 10.0, float(np.percentile(db, 35)) - 2.0)
+    voiced = db > thr
+    # сглаживание: одиночные провалы внутри речи не считаем тишиной
+    v2 = voiced.copy()
+    v2[1:-1] |= voiced[:-2] & voiced[2:]
+    voiced = v2
+    on_idx = np.flatnonzero(voiced)
+
+    def frac_voiced(a, b):
+        i0, i1 = max(0, int(a / 0.25)), min(n, int(math.ceil(b / 0.25)) + 1)
+        return float(voiced[i0:i1].mean()) if i1 > i0 else 1.0
+
+    out, prev_e, moved = [], 0.0, 0
+    for w in words:
+        t0, e0 = float(w["t"]), float(w["e"])
+        d = max(0.08, min(e0 - t0, 0.8))
+        if frac_voiced(t0, max(e0, t0 + 0.25)) < 0.25:
+            j = np.searchsorted(on_idx, int(t0 / 0.25))
+            if j < len(on_idx) and on_idx[j] * 0.25 - t0 < 10.0:
+                t0 = float(on_idx[j]) * 0.25
+                e0 = t0 + d
+                moved += 1
+        if t0 < prev_e:
+            t0 = prev_e
+            e0 = max(e0, t0 + 0.08)
+        out.append(dict(w, t=round(float(t0), 3), e=round(float(e0), 3)))
+        prev_e = e0
+    return out
+
+
+def piece_list(m):
+    """Куски момента [(a, b), …] в порядке показа: один кусок — обычный момент."""
+    ps = [(float(x[0]), float(x[1])) for x in (m.get("pieces") or []) if float(x[1]) - float(x[0]) >= 0.3]
+    return ps if len(ps) > 1 else [(float(m["start"]), float(m["end"]))]
+
+
+def _piece_map(pieces):
+    """Время исходника -> время склеенного клипа (None, если вне кусков)."""
+    offs, o = [], 0.0
+    for pa, pb in pieces:
+        offs.append(o)
+        o += pb - pa
+
+    def f(t):
+        for (pa, pb), of in zip(pieces, offs):
+            if pa - 1e-3 <= t <= pb + 1e-3:
+                return of + min(pb, max(pa, t)) - pa
+        return None
+    return f
+
+
 def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None, part=None):
     src = info["path"]
+    pieces = piece_list(m)
+    multi = len(pieces) > 1                                  # момент из нескольких кусков (сюжет / несколько отрезков)
     a, b = float(m["start"]), float(m["end"])
     W, H = out_size(info, s)
     fps = min(60.0, round(info["fps"])) if info["fps"] else 30.0
     tmp = os.path.join(WORK, "_render_" + str(os.getpid()) + "_" + str(threading.get_ident()))
     os.makedirs(tmp, exist_ok=True)
-    segs = keep_segments(words, feats, a, b, s) if s.get("jumpcut") else [(0.0, b - a)]
-    D = sum(y - x for x, y in segs)
-    if s.get("jumpcut") and D < 0.6 * (b - a):
-        # речь распознана лишь местами (музыка, крики, игра) — вырезка пауз съела бы почти весь клип
-        ctx.log(f"Вырезка пауз оставила бы только {D:.0f} с из {b - a:.0f} с — оставляю клип целиком")
-        segs, D = [(0.0, b - a)], b - a
-    inputs = ["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src]
-    vf = [f"[0:v]fps={fps:.3f}"]
+    words = align_words(words, feats)                         # субтитры не убегают вперёд на паузах
+    has_a = bool(info["audio_tracks"])
+    tr = min(int(m.get("track", s.get("audio_track", 0)) or 0), max(0, len(info["audio_tracks"]) - 1))
+    if multi:
+        pmap = _piece_map(pieces)
+        D = sum(pb - pa for pa, pb in pieces)
+        nw = []                                              # слова переносим на время склеенного клипа
+        for w in words or []:
+            t0 = pmap(w["t"])
+            if t0 is not None:
+                nw.append(dict(w, t=t0, e=min(D, t0 + (w["e"] - w["t"]))))
+        words, a, b = nw, 0.0, D
+        segs = [(0.0, D)]
+        inputs = []
+        for pa, pb in pieces:
+            inputs += ["-ss", f"{pa:.3f}", "-t", f"{pb - pa:.3f}", "-i", src]
+        k = len(pieces)
+        cat = "".join(f"[{i}:v]" + (f"[{i}:a:{tr}]" if has_a else "") for i in range(k)) + \
+            f"concat=n={k}:v=1:a={1 if has_a else 0}[cv]" + ("[ca]" if has_a else "")
+        ctx.log(f"Клип из {k} кусков: " + ", ".join(f"{fmt_time(pa)}–{fmt_time(pb)}" for pa, pb in pieces))
+    else:
+        segs = keep_segments(words, feats, a, b, s) if s.get("jumpcut") else [(0.0, b - a)]
+        D = sum(y - x for x, y in segs)
+        if s.get("jumpcut") and D < 0.6 * (b - a):
+            # речь распознана лишь местами (музыка, крики, игра) — вырезка пауз съела бы почти весь клип
+            ctx.log(f"Вырезка пауз оставила бы только {D:.0f} с из {b - a:.0f} с — оставляю клип целиком")
+            segs, D = [(0.0, b - a)], b - a
+        inputs = ["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", src]
+        k = 1
+    base = k                                                 # номер первого «дополнительного» входа ffmpeg
+    vf = [f"[cv]fps={fps:.3f}" if multi else f"[0:v]fps={fps:.3f}"]
     if s.get("jumpcut") and len(segs) > 1:
         expr = "+".join(f"between(t,{x:.3f},{y:.3f})" for x, y in segs)
         vf.append(f"select='{expr}',setpts=N/FRAME_RATE/TB")
     fmt = s.get("format", "crop")
+    if multi:
+        vf[0] = cat + ";" + vf[0]
     col = COLOR.get(s.get("color", "none"), "")
     chain = ",".join(vf)
     st_ = s.get("stream") or {}
@@ -1499,21 +1741,24 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
     elif fmt == "crop":
         fx = float(s.get("focus", 50)) / 100
         if s.get("crop_mode", "face") == "face":
-            fx = face_focus(info, a, b)
+            fx = face_focus(info, *pieces[0])
         chain += f",scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}:(iw-ow)*{fx:.3f}:(ih-oh)/2"
         if col:
             chain += "," + col
         chain += ",setsar=1[v0]"
     elif fmt == "blur":
-        z = max(1.0, float(s.get("zoom", 1.0)))
+        z = max(1.0, min(3.0, float(s.get("zoom", 1.0) or 1.0)))
         fx = float(s.get("focus", 50)) / 100
         chain += ",split=2[bga][fga];"
-        chain += f"[bga]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma=12," \
-                 f"eq=brightness=-0.22:saturation=1.2,scale={W}:{H}[bg];"
+        sg = max(1.0, min(60.0, float(s.get("blur_sigma", 12) or 12)))
+        dk = max(0.0, min(0.9, float(s.get("blur_dark", 22) if s.get("blur_dark") is not None else 22) / 100))
+        by = max(0.0, min(100.0, float(s.get("blur_y", 50) if s.get("blur_y") is not None else 50))) / 100
+        chain += f"[bga]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},gblur=sigma={sg:.1f}," \
+                 f"eq=brightness={-dk:.2f}:saturation=1.2,scale={W}:{H}[bg];"
         chain += f"[fga]crop=iw/{z:.3f}:ih:(iw-iw/{z:.3f})*{fx:.3f}:0,scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
-        chain += f"[bg][fg]overlay=(W-w)/2:(H-h)/2" + ("," + col if col else "") + ",setsar=1[v0]"
+        chain += f"[bg][fg]overlay=(W-w)/2:(H-h)*{by:.3f}" + ("," + col if col else "") + ",setsar=1[v0]"
     elif fmt == "stream":
-        chain += "," + stream_layout_filter(s, W, H, col, game_label="1:v" if filler else None, fps=fps)
+        chain += "," + stream_layout_filter(s, W, H, col, game_label=f"{base}:v" if filler else None, fps=fps)
     else:
         chain += f",scale={W}:{H}" + ("," + col if col else "") + ",setsar=1[v0]"
     fc = [chain]
@@ -1533,7 +1778,10 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         last = "vs"
     az = s.get("autozoom") or {}
     if az.get("on") and fmt != "original":                  # автозум на эмоциях — до субтитров, чтобы текст не «прыгал»
-        peaks = [remap(p, segs) for p in emotion_peaks(feats, a, b)]
+        if multi:
+            peaks = [x for pa, pb in pieces for x in (pmap(p) for p in emotion_peaks(feats, pa, pb, count=2)) if x is not None]
+        else:
+            peaks = [remap(p, segs) for p in emotion_peaks(feats, a, b)]
         if peaks:
             fc.append(f"[{last}]{autozoom_filter(peaks, W, H, fps, az.get('strength', 15))},setsar=1[vz]")
             last = "vz"
@@ -1542,7 +1790,7 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         if n:
             fc.append(f"[{last}]ass=subs.ass[v1]")
             last = "v1"
-    idx = 2 if (fmt == "stream" and filler) else 1
+    idx = base + (1 if (fmt == "stream" and filler) else 0)
     hl = s.get("headline", {})
     if hl.get("mode", "off") != "off" or (part and hl.get("part_on") and part[1] > 0):
         if headline_png(os.path.join(tmp, "headline.png"), headline_text(s, m), part if hl.get("part_on") else None,
@@ -1585,11 +1833,8 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         fc.append(f"[{last}]scale={W // 2 // 2 * 2}:{H // 2 // 2 * 2},format=yuv420p[vout]")
     else:
         fc.append(f"[{last}]format=yuv420p[vout]")
-    has_a = bool(info["audio_tracks"])
     if has_a:
-        tr = int(m.get("track", s.get("audio_track", 0)) or 0)
-        tr = min(tr, len(info["audio_tracks"]) - 1)
-        ach = f"[0:a:{tr}]aresample=48000"
+        ach = "[ca]aresample=48000" if multi else f"[0:a:{tr}]aresample=48000"
         if s.get("jumpcut") and len(segs) > 1:
             expr = "+".join(f"between(t,{x:.3f},{y:.3f})" for x, y in segs)
             ach += f",aselect='{expr}',asetpts=N/SR/TB"
@@ -1610,15 +1855,11 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         else:
             fc.append(ach + "[aout]")
     open(os.path.join(tmp, "fc.txt"), "w", encoding="utf-8").write(";\n".join(fc))
-    if preview:
-        venc = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "28"]
-    elif s.get("encoder", "auto") in ("auto", "nvenc") and nvenc_ok():
-        venc = ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "21", "-b:v", "0", "-maxrate", "14M",
-                "-bufsize", "20M", "-profile:v", "high"]
-    else:
-        q = s.get("quality", "normal")
-        venc = ["-c:v", "libx264", "-preset", {"fast": "veryfast", "best": "slow"}.get(q, "medium"), "-crf",
-                {"fast": "23", "best": "18"}.get(q, "20")]
+    venc = video_encoder(s, preview)
+    if not preview and not getattr(ctx, "_enc_logged", False):
+        ctx._enc_logged = True
+        ctx.log("Кодирую: " + {"h264_nvenc": "видеокарта NVIDIA", "h264_qsv": "видеокарта Intel",
+                               "h264_amf": "видеокарта AMD"}.get(venc[1], "процессор (x264 " + venc[3] + ")"))
     cmd = [TOOLS["ffmpeg"], "-y", "-v", "error", "-nostats", "-progress", "pipe:1"] + inputs + \
           [fc_flag(), "fc.txt", "-map", "[vout]"] + (["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"] if has_a else ["-an"]) + \
           venc + ["-pix_fmt", "yuv420p", "-r", f"{fps:.3f}", "-t", f"{D:.3f}", "-movflags", "+faststart", out_path + ".part.mp4"]
@@ -1636,9 +1877,14 @@ def render(ctx, info, m, s, words, feats, out_path, preview=False, frac_cb=None,
         hk = s.get("hook") or {}
         if hk.get("on") and fmt != "original":                 # хук: самый яркий кусочек — в самое начало
             secs = min(4.0, max(0.8, float(hk.get("secs", 1.6) or 1.6)))
-            h = hook_start(feats, a, b, secs)
-            if h is not None:
-                h0 = remap(h, segs)
+            if multi:
+                pa, pb = max(pieces, key=lambda x: x[1] - x[0])
+                h = hook_start(feats, pa, pb, secs)
+                h0 = pmap(h) if h is not None else None
+            else:
+                h = hook_start(feats, a, b, secs)
+                h0 = remap(h, segs) if h is not None else None
+            if h0 is not None:
                 if h0 + secs <= D - 0.2:
                     ctx.log(f"Хук: беру {secs:.1f} с с {h0:.1f} с и ставлю в начало")
                     add_hook(ctx, out_path, h0, secs, venc, has_a)
@@ -1692,7 +1938,7 @@ def export(ctx, an, moments, s, out_dir):
     if need_words and s.get("use_speech", True):
         ctx.stage("speech")
         ctx.log("Готовлю слова для субтитров / вырезания пауз…")
-        words = words_for(ctx, an, s, [(m["start"], m["end"]) for m in sel])
+        words = words_for(ctx, an, s, [r for m in sel for r in piece_list(m)])
     ctx.stage("render")
     base = safe_name(os.path.splitext(info["name"])[0], 40)
     folder = os.path.join(out_dir, f"{base}_{time.strftime('%Y-%m-%d_%H-%M')}")
@@ -1748,7 +1994,7 @@ def make_clips(ctx, an, moments, s):
     feats = load_feats(an)
     if need_words:
         ctx.stage("speech")
-        words = words_for(ctx, an, s, [(m["start"], m["end"]) for m in sel])
+        words = words_for(ctx, an, s, [r for m in sel for r in piece_list(m)])
     ctx.stage("render")
     out_dir = os.path.join(WORK, "clips")
     os.makedirs(out_dir, exist_ok=True)
@@ -1799,8 +2045,9 @@ def _preview_key(an, m, s):
         mt = os.path.getmtime(src)
     except OSError:
         mt = 0
-    title = m.get("title", "") if (s.get("headline") or {}).get("mode") == "title" else ""
-    raw = json.dumps([src, int(mt), round(float(m["start"]), 1), round(float(m["end"]), 1),
+    title = [m.get("title", "") if (s.get("headline") or {}).get("mode") == "title" else "",
+             [[round(float(x), 1) for x in p] for p in (m.get("pieces") or [])]]
+    raw = json.dumps(["r2", src, int(mt), round(float(m["start"]), 1), round(float(m["end"]), 1),
                       (m.get("_n", 0), m.get("_total", 1)) if (s.get("headline") or {}).get("part_on") else 0,
                       title, ss, files], sort_keys=True, ensure_ascii=False, default=str)
     try:                                                    # для отладки: что вошло в ключ последнего предпросмотра
@@ -1828,7 +2075,7 @@ def preview_clip(ctx, an, m, s):
     feats = load_feats(an)
     if (s.get("subs", {}).get("on") or s.get("jumpcut")) and s.get("use_speech", True):
         ctx.stage("speech")
-        words = words_for(ctx, an, s, [(m["start"], m["end"])])
+        words = words_for(ctx, an, s, piece_list(m))
     ctx.stage("render")
     old = sorted(glob.glob(os.path.join(d, "*.mp4")), key=os.path.getmtime, reverse=True)
     for f in old[7:]:                                        # храним последние 8 предпросмотров

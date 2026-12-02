@@ -346,4 +346,13 @@ body.tab-vid-on .tab-mom{display:none!important}
 .trim-info{display:flex;gap:18px;align-items:center;font-size:13px;color:var(--muted)}
 .trim-info b{color:var(--text);font-variant-numeric:tabular-nums}
 .mom .foot .trim-btn{padding:3px 8px;font-size:12px}
+.trim-mark{position:absolute;top:6px;bottom:6px;background:rgba(229,50,45,.35);border-radius:3px;pointer-events:none}
+.trim-mark span{position:absolute;left:3px;top:2px;font-size:10px;font-weight:700;color:#fff}
+.trim-list{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;width:100%}
+.trim-chips{display:flex;gap:6px;flex-wrap:wrap}
+.trim-chip{display:inline-flex;align-items:center;gap:6px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:3px 4px 3px 10px;font-size:12.5px;cursor:pointer;font-variant-numeric:tabular-nums}
+.trim-chip.on{border-color:var(--acc2);color:var(--acc2)}
+.trim-chip button{padding:0 6px;font-size:11px;line-height:18px;border-radius:9px}
+.trim-chip .mv{opacity:.7}
+.mom .pieces{font-size:11.5px;color:var(--acc2)}
 [hidden]{display:none!important}

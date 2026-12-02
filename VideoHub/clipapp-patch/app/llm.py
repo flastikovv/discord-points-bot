@@ -207,3 +207,69 @@ def rank(ctx, pool, n, s):
         raise RuntimeError("пустой ответ")
     ctx.log(f"{engine_name()} выбрал {len(out)} моментов")
     return out[:n]
+
+
+STORY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "stories": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "score": {"type": "integer"},
+                    "pieces": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}},
+                },
+                "required": ["title", "score", "pieces"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["stories"],
+    "additionalProperties": False,
+}
+
+
+def stories(ctx, lines, s, dur, video_title=""):
+    """lines: [(t, e, text)] — расшифровка кусками ~15 с. Возвращает [{title, score, pieces: [[a, b], …]}]."""
+    if not gemini_key() and not api_key():
+        raise RuntimeError("нет ключа ИИ (Gemini или Claude)")
+    lang = s.get("language", "auto")
+    tl = {"ru": "на русском", "en": "in English"}.get(lang, "на языке видео")
+    lo, hi = int(s.get("story_min", 30) or 30), int(s.get("story_max", 90) or 90)
+    n = int(s.get("story_count", 0) or 0)
+    tr = "\n".join(f"[{int(a)}-{int(b)}] {x}" for a, b, x in lines)
+    prompt = (
+        "Ты монтажёр вертикальных шортсов (YouTube Shorts, TikTok, Reels). Ниже расшифровка длинного ролика "
+        + (f"«{video_title}» " if video_title else "") + f"длиной {int(dur)} с, в квадратных скобках — секунды.\n"
+        "В ролике идут несколько отдельных сюжетов/эпизодов (например: человек прыгает с парашютом, потом играет в хоккей "
+        "и т.д.). Часто самый яркий момент сюжета (развязку) монтажёр ролика переставил в другое место — например, "
+        "в начало или после другого эпизода, чтобы удержать зрителя.\n"
+        "Задача: найди сюжеты" + (f" (до {n} самых интересных)" if n else "") + " и для каждого собери отдельный шортс:\n"
+        "- pieces: 1–4 отрезка [начало, конец] в секундах В ПОРЯДКЕ ПОКАЗА в шортсе. Если развязка сюжета показана в ролике "
+        "в другом месте — добавь её отдельным отрезком туда, где она должна быть по смыслу (обычно в конец, либо коротко "
+        "в самое начало как зацепку). Не режь фразы посередине: начало и конец бери по границам строк расшифровки.\n"
+        f"- суммарная длина отрезков сюжета от {lo} до {hi} с; если сюжет длиннее — оставь самое интересное.\n"
+        "- сюжеты не должны повторять друг друга; рекламу, приветствия и прощания не бери.\n"
+        f"- title: цепкое название шортса {tl}, до 60 символов, как кликбейт-заголовок (например «РАЗБИЛСЯ НА ПАРАШЮТЕ» "
+        "или «ПРИНЯЛ 12 ШАЙБ В ЛИЦО»), без хештегов и кавычек.\n"
+        "- score: 0–100 — насколько шортс зайдёт.\n\n" + tr
+    )
+    ctx.log(f"Спрашиваю {engine_name()}: какие сюжеты есть в ролике…")
+    res = _call(prompt, STORY_SCHEMA).get("stories") or []
+    out = []
+    for st in res:
+        pcs = []
+        for p in st.get("pieces") or []:
+            if isinstance(p, (list, tuple)) and len(p) >= 2:
+                a, b = max(0.0, float(p[0])), min(float(dur), float(p[1]))
+                if b - a >= 1.5:
+                    pcs.append([a, b])
+        if pcs:
+            out.append({"title": (st.get("title") or "").strip(), "score": max(0, min(100, int(st.get("score", 50) or 50))),
+                        "pieces": pcs[:4]})
+    if not out:
+        raise RuntimeError("пустой ответ")
+    ctx.log(f"{engine_name()} нашёл сюжетов: {len(out)}")
+    return out
