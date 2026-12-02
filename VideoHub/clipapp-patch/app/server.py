@@ -437,7 +437,7 @@ class H(BaseHTTPRequestHandler):
     def state(self):
         import llm
         t = engine.TOOLS
-        return {"settings": load_settings(), "presets": list_presets(), "analysis": STATE["analysis"],
+        return {"version": engine.APP_VERSION, "settings": load_settings(), "presets": list_presets(), "analysis": STATE["analysis"],
                 "tools": {"ffmpeg": bool(t.get("ffmpeg")), "whisper": bool(t.get("whisper") and t.get("model")),
                           "nvenc": bool(engine.gpu_encoder()), "gpu": engine.gpu_encoder() or "", "llm": llm.available()},
                 **self.job()}
@@ -460,6 +460,14 @@ class H(BaseHTTPRequestHandler):
                 pass
 
     # ---- API
+    def api_version(self, d):
+        return {"version": engine.APP_VERSION}
+
+    def api_quit(self, d):
+        """Студия просит закрыться (например, после обновления файлов) — выходим чуть позже, после ответа."""
+        threading.Timer(0.4, lambda: os._exit(0)).start()
+        return {"ok": True}
+
     def api_beat(self, d):
         STATE["last_beat"] = time.time()
         return {"ok": True}

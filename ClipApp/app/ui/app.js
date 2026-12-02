@@ -461,6 +461,7 @@ async function init() {
   if (S.subs && (S.subs.y === undefined || S.subs.y === null || S.subs.y === "")) S.subs.y = subY();
   refreshPresets(st.presets); renderSettings(); renderBanners(); renderMoments();
   const t = st.tools;
+  if (st.version && $("#appVer")) $("#appVer").textContent = "· v" + st.version;
   // показываем только то, чего не хватает (всё в порядке — чипов нет)
   $("#chips").innerHTML = [["ffmpeg", t.ffmpeg], ["речь (whisper)", t.whisper], ["ИИ", t.llm]]
     .filter(([, ok]) => !ok)

@@ -262,6 +262,31 @@ function portAlive(p) {
   });
 }
 
+// Версия ClipApp, которую везёт студия (clipapp-patch). Запущенный ClipApp другой версии перезапускаем — иначе работает старый код.
+function wantedClipVersion() {
+  try { return (/APP_VERSION\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, 'clipapp-patch', 'app', 'engine.py'), 'utf8')) || [])[1] || ''; } catch (_) { return ''; }
+}
+async function runningClipVersion(p) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${p}/api/version`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(3000) });
+    return (await r.json()).version || '';
+  } catch (_) { return ''; }
+}
+// закрыть ClipApp на порту p: вежливо (новые версии), иначе — завершить процесс, который слушает порт
+async function stopClipOnPort(p) {
+  try { await fetch(`http://127.0.0.1:${p}/api/quit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(2000) }); } catch (_) { /* */ }
+  for (let i = 0; i < 10 && await portAlive(p); i++) await new Promise((r) => setTimeout(r, 300));
+  if (await portAlive(p) && process.platform === 'win32') {
+    await new Promise((res) => execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command',
+      `Get-NetTCPConnection -LocalPort ${+p} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }`],
+    { windowsHide: true, timeout: 15000 }, () => res()));
+    for (let i = 0; i < 10 && await portAlive(p); i++) await new Promise((r) => setTimeout(r, 300));
+  } else if (await portAlive(p)) {
+    await new Promise((res) => execFile('fuser', ['-k', `${+p}/tcp`], { timeout: 10000 }, () => res()));
+    for (let i = 0; i < 10 && await portAlive(p); i++) await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
 // Обновляем установленный ClipApp файлами из студии (тема + бесплатный Gemini). Оригиналы — в app/_backup_studio
 function syncClipPatch(dir) {
   const src = path.join(__dirname, 'clipapp-patch', 'app');
@@ -285,7 +310,13 @@ function syncClipPatch(dir) {
 }
 
 async function startClipApp() {
-  if (clip.port && await portAlive(clip.port)) return { port: clip.port, dir: store.data.settings.clipAppDir };
+  const want = wantedClipVersion();
+  if (clip.port && await portAlive(clip.port)) {
+    if (!want || await runningClipVersion(clip.port) === want) return { port: clip.port, dir: store.data.settings.clipAppDir };
+    await stopClipOnPort(clip.port);
+    try { clip.proc?.kill(); } catch (_) { /* */ }
+    clip.proc = null; clip.port = null;
+  }
   if (clip.starting) return clip.starting;
   clip.starting = (async () => {
     const dir = await findClipDir();
@@ -293,7 +324,10 @@ async function startClipApp() {
     // уже запущен отдельно — подключаемся к нему
     try {
       const p = +fs.readFileSync(path.join(dir, 'data', 'port.txt'), 'utf8').trim();
-      if (p && await portAlive(p)) { clip.port = p; return { port: p, dir }; }
+      if (p && await portAlive(p)) {
+        if (!want || await runningClipVersion(p) === want) { clip.port = p; return { port: p, dir }; }
+        await stopClipOnPort(p);                             // запущена старая версия — закрываем и стартуем новую
+      }
     } catch (_) { /* */ }
     syncClipPatch(dir);
     const pyDir = path.join(dir, 'runtime', 'python');
@@ -976,6 +1010,7 @@ function registerIpc() {
   handle('clip:scan', () => scanClipExports());
   handle('clip:import', (folder) => importClipExport(folder));
   handle('clip:restart', async () => {
+    if (clip.port) await stopClipOnPort(clip.port);
     try { clip.proc?.kill(); } catch (_) { /* */ }
     clip.proc = null; clip.port = null;
     try { return { ok: true, ...(await startClipApp()) }; } catch (e) { return { ok: false, notFound: !!e.notFound, error: e.message }; }

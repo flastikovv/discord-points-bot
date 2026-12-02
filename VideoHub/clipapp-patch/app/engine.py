@@ -7,6 +7,7 @@ import glob, hashlib, json, math, os, re, shutil, subprocess, sys, threading, ti
 import numpy as np
 from PIL import Image, ImageDraw
 
+APP_VERSION = "1.8.1"                                  # Студия сверяет её с запущенным ClipApp и перезапускает старый
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(APP, "data")
 WORK = os.path.join(DATA, "work")
@@ -864,11 +865,26 @@ def story_moments(ctx, words, feats, s, dur, title=""):
             if cur[-1]["e"] - cur[0]["t"] >= 15 or x is sents[-1]:
                 lines.append((cur[0]["t"], cur[-1]["e"], " ".join(c["text"] for c in cur)[:400]))
                 cur = []
+        ctx.log(f"Расшифровка: {len(words)} слов, {len(lines)} строк — отправляю ИИ")
+        cands_all = None
         for st in llm.stories(ctx, lines, s, dur, title):
             pcs = [[round(_snap(a, sents, "a"), 2), round(min(dur, _snap(b, sents, "e")), 2)] for a, b in st["pieces"]]
             pcs = [p for p in pcs if p[1] - p[0] >= 1.5]
             if not pcs:
                 continue
+            tot = sum(b - a for a, b in pcs)
+            if tot > hi * 1.3:                               # ИИ дал слишком длинный сюжет — оставляем лучшее окно
+                if cands_all is None:
+                    cands_all = score_moments(words, sents, feats, dict(s, min_len=lo, max_len=hi), dur)
+                lo_a, hi_b = min(p[0] for p in pcs), max(p[1] for p in pcs)
+                inside = [c for c in cands_all if c["start"] >= lo_a - 1 and c["end"] <= hi_b + 1]
+                if inside:
+                    best = max(inside, key=lambda c: c.get("score", 0))
+                    pcs = [[best["start"], best["end"]]]
+                else:
+                    pcs = [[pcs[0][0], min(pcs[0][1], pcs[0][0] + hi)]]
+                ctx.log(f"«{st['title']}»: ИИ дал {tot:.0f} с — оставил лучшие {pcs[0][1] - pcs[0][0]:.0f} с")
+            ctx.log(f"Сюжет «{st['title']}»: " + " → ".join(f"{fmt_time(a)}–{fmt_time(b)}" for a, b in pcs))
             text = " ".join(x["text"] for p in pcs for x in sents if x["t"] >= p[0] - 0.5 and x["e"] <= p[1] + 0.5)
             c = {"start": min(p[0] for p in pcs), "end": max(p[1] for p in pcs), "title": st["title"],
                  "score": st["score"] / 100, "score100": st["score"], "parts": {"ИИ": round(st["score"] / 100, 2)},
@@ -876,13 +892,18 @@ def story_moments(ctx, words, feats, s, dur, title=""):
             if len(pcs) > 1:
                 c["pieces"] = pcs
             out.append(c)
+        if not out or (len(out) == 1 and out[0]["end"] - out[0]["start"] > 0.5 * dur and dur > 600):
+            raise RuntimeError("ИИ не разделил ролик на сюжеты")
     except Exception as e:
+        out = []
         ctx.log(f"ИИ не помог ({e}) — делю на темы сам, по смене слов в речи")
         cands = score_moments(words, sents, feats, dict(s, min_len=lo, max_len=hi), dur)
-        for a, b in _topic_blocks(sents, dur):
+        blocks = _topic_blocks(sents, dur)
+        ctx.log(f"Тем найдено: {len(blocks)}")
+        for a, b in blocks:
             inside = [c for c in cands if c["start"] >= a - 1 and c["end"] <= b + 1]
             if inside:
-                out.append(max(inside, key=lambda c: c.get("score", 0)))
+                out.append(dict(max(inside, key=lambda c: c.get("score", 0))))
     if not out:
         raise RuntimeError("Не нашёл сюжетов. Попробуй «Сама» или «Я выбираю».")
     n = int(s.get("story_count", 0) or 0)
@@ -955,6 +976,8 @@ def analyse(ctx, source, s):
         raise RuntimeError("Файл не найден: " + source)
     ctx.stage("probe")
     info = probe(source)
+    ctx.log(f"ClipApp {APP_VERSION}, режим: " + {"auto": "Сама", "stories": "По сюжетам", "manual": "Я выбираю",
+                                                 "whole": "Весь клип"}.get(s.get("cut_mode", "auto"), str(s.get("cut_mode"))))
     ctx.log(f"{info['name']}: {fmt_time(info['duration'])}, {info['width']}×{info['height']}, "
             f"{info['fps']:.0f} к/с, аудиодорожек: {len(info['audio_tracks'])}")
     wd = workdir(source)
@@ -968,12 +991,15 @@ def analyse(ctx, source, s):
     dur = info["duration"]
     words, moments = [], []
     if stories:
+        ctx.log("Режим: По сюжетам")
         if not wav:
             raise RuntimeError("В видео нет звука — режиму «По сюжетам» нужна речь")
         ctx.stage("speech")
         ctx.log("Распознаю речь всего ролика (whisper)…")
         words = transcribe(ctx, wav, wd, s.get("language", "auto"), [(0, dur)], dur)
         ctx.log(f"Слов распознано: {len(words)}")
+        if len(words) < 30:
+            raise RuntimeError("Речь почти не распозналась — режиму «По сюжетам» нужна речь. Проверь язык речи и звуковую дорожку")
         ctx.stage("llm")
         moments = story_moments(ctx, words, feats, s, dur, source_title(info, source))
     elif auto:

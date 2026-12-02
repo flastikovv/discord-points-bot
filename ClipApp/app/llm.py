@@ -263,7 +263,12 @@ def stories(ctx, lines, s, dur, video_title=""):
         pcs = []
         for p in st.get("pieces") or []:
             if isinstance(p, (list, tuple)) and len(p) >= 2:
-                a, b = max(0.0, float(p[0])), min(float(dur), float(p[1]))
+                try:                                          # ИИ иногда пишет «1:05» вместо секунд
+                    a = float(p[0]) if not isinstance(p[0], str) else engine.parse_time(p[0])
+                    b = float(p[1]) if not isinstance(p[1], str) else engine.parse_time(p[1])
+                except Exception:
+                    continue
+                a, b = max(0.0, a), min(float(dur), b)
                 if b - a >= 1.5:
                     pcs.append([a, b])
         if pcs:

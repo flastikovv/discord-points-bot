@@ -31,7 +31,11 @@ Function .onVerifyInstDir
 FunctionEnd
 
 Section "Update"
-  ; файлы .py не блокируются запущенным ClipApp — после обновления его достаточно перезапустить
+  ; запущенный ClipApp держит в памяти старый код — закрываем его (Студия/ClipApp запустят новый)
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\stop_clipapp.ps1" "stop_clipapp.ps1"
+  nsExec::Exec 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop_clipapp.ps1" -Dir "$INSTDIR"'
+  Pop $0
   ; резервная копия старых файлов
   CreateDirectory "$INSTDIR\app\_backup_update"
   CopyFiles /SILENT "$INSTDIR\app\*.py" "$INSTDIR\app\_backup_update"
